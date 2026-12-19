@@ -1,1 +1,114 @@
-<h1>Benjamin Ren</h1>
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Benjamin Ren</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 50px auto;
+            max-width: 850px;
+            padding: 0 20px;
+            color: #222;
+        }
+
+        nav {
+            display: flex;
+            gap: 25px;
+            border-bottom: 1px solid #ddd;
+            padding-bottom: 15px;
+        }
+
+        nav button, .subnav button {
+            background: none;
+            border: none;
+            font-size: 16px;
+            cursor: pointer;
+            padding: 8px;
+        }
+
+        button.active {
+            border-bottom: 2px solid #222;
+            font-weight: bold;
+        }
+
+        .subnav {
+            margin-top: 25px;
+            display: flex;
+            gap: 15px;
+        }
+
+        .page {
+            margin-top: 35px;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>Benjamin Ren</h1>
+
+    <nav>
+        <button class="active" onclick="showPage('home', this)">Home</button>
+        <button onclick="showPage('projects', this)">Projects</button>
+        <button onclick="showPage('about', this)">About</button>
+    </nav>
+
+    <div id="home" class="page">
+        <h2>Welcome</h2>
+        <p>Welcome to my personal website.</p>
+    </div>
+
+    <div id="projects" class="page" style="display:none">
+        <h2>Projects</h2>
+
+        <div class="subnav">
+            <button class="active" onclick="showProject('chess', this)">Chess Bot</button>
+            <button onclick="showProject('other', this)">Other</button>
+        </div>
+
+        <div id="chess">
+            <h3>Chess Bot</h3>
+            <p>A chess engine project.</p>
+        </div>
+
+        <div id="other" style="display:none">
+            <h3>Other Projects</h3>
+        </div>
+    </div>
+
+    <div id="about" class="page" style="display:none">
+        <h2>About</h2>
+        <p>I'm Benjamin, interested in mathematics, computer science, and AI.</p>
+    </div>
+
+    <script>
+        function showPage(page, button) {
+            document.querySelectorAll('.page').forEach(p => {
+                p.style.display = 'none';
+            });
+
+            document.getElementById(page).style.display = 'block';
+
+            document.querySelectorAll('nav button').forEach(b => {
+                b.classList.remove('active');
+            });
+
+            button.classList.add('active');
+        }
+
+        function showProject(project, button) {
+            document.getElementById('chess').style.display = 'none';
+            document.getElementById('other').style.display = 'none';
+
+            document.getElementById(project).style.display = 'block';
+
+            document.querySelectorAll('.subnav button').forEach(b => {
+                b.classList.remove('active');
+            });
+
+            button.classList.add('active');
+        }
+    </script>
+
+</body>
+</html>
