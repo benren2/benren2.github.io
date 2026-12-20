@@ -1,51 +1,99 @@
-
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Benjamin Ren</title>
-    <style>
-        body {
-            font-family: Arial, sans-serif;
-            margin: 50px auto;
-            max-width: 850px;
-            padding: 0 20px;
-            color: #222;
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benjamin Ren</title>
+<style>
+    :root {
+        --bg: #f1f1f3;
+        --fg: #1a1a1a;
+        --card: rgba(255,255,255,.6);
+        --line: rgba(0,0,0,.12);
+        --rarity: #9aa0a6;
+    }
 
-        nav {
-            display: flex;
-            gap: 25px;
-            border-bottom: 1px solid #ddd;
-            padding-bottom: 15px;
-        }
+    * { box-sizing: border-box; }
 
-        nav button, .subnav button {
-            background: none;
-            border: none;
-            font-size: 16px;
-            cursor: pointer;
-            padding: 8px;
-        }
+    body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        color: var(--fg);
+        background: var(--bg);
+        background-size: 300% 300%;
+        transition: background .5s, color .5s;
+        line-height: 1.6;
+    }
 
-        button.active {
-            border-bottom: 2px solid #222;
-            font-weight: bold;
-        }
+    body.legendary { animation: shimmer 8s ease infinite; }
+    @keyframes shimmer {
+        0% { background-position: 0% 50%; }
+        50% { background-position: 100% 50%; }
+        100% { background-position: 0% 50%; }
+    }
 
-        .subnav {
-            margin-top: 25px;
-            display: flex;
-            gap: 15px;
-        }
+    .wrap { max-width: 850px; margin: 0 auto; padding: 56px 24px 80px; }
 
-        .page {
-            margin-top: 35px;
-        }
-    </style>
+    header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
+    h1 { margin: 0; font-size: 42px; letter-spacing: -1px; }
+    .tagline { margin: 4px 0 0; opacity: .7; }
+
+    .rarity {
+        display: flex; align-items: center; gap: 10px;
+        background: var(--card); border: 1px solid var(--line);
+        border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 13px;
+        backdrop-filter: blur(8px);
+    }
+    .rarity .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rarity); box-shadow: 0 0 10px var(--rarity); }
+    .rarity b { color: var(--fg); }
+    .rarity button {
+        font: inherit; font-size: 12px; cursor: pointer; color: var(--fg);
+        background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
+    }
+    .rarity button:hover { background: var(--line); }
+
+    nav { display: flex; gap: 8px; margin-top: 36px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
+    nav button, .subnav button {
+        font: inherit; color: var(--fg); background: none; border: none; cursor: pointer;
+        padding: 8px 16px; border-radius: 999px; opacity: .65; transition: all .2s;
+    }
+    nav button:hover, .subnav button:hover { opacity: 1; background: var(--card); }
+    nav button.active, .subnav button.active { opacity: 1; background: var(--card); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
+
+    .subnav { display: flex; gap: 8px; margin: 20px 0; }
+
+    .page { display: none; margin-top: 36px; animation: fade .35s ease; }
+    .page.show { display: block; }
+    .sub { display: none; }
+    .sub.show { display: block; animation: fade .35s ease; }
+    @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+    h2 { font-size: 28px; margin: 0 0 12px; letter-spacing: -.5px; }
+    h3 { margin: 0 0 8px; }
+
+    .card {
+        background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+        padding: 24px; backdrop-filter: blur(8px);
+    }
+    .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    .tags span { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
+</style>
 </head>
 <body>
+<div class="wrap">
 
-    <h1>Benjamin Ren</h1>
+    <header>
+        <div>
+            <h1>Benjamin Ren</h1>
+            <p class="tagline">Math · Computer Science · AI</p>
+        </div>
+        <div class="rarity">
+            <span class="dot"></span>
+            <span><b id="rName">Common</b> <span id="rOdds"></span></span>
+            <button onclick="roll()">Reroll</button>
+        </div>
+    </header>
 
     <nav>
         <button class="active" onclick="showPage('home', this)">Home</button>
@@ -53,62 +101,107 @@
         <button onclick="showPage('about', this)">About</button>
     </nav>
 
-    <div id="home" class="page">
+    <div id="home" class="page show">
         <h2>Welcome</h2>
-        <p>Welcome to my personal website.</p>
+        <div class="card"><p style="margin:0">Welcome to my personal website.</p></div>
     </div>
 
-    <div id="projects" class="page" style="display:none">
+    <div id="projects" class="page">
         <h2>Projects</h2>
-
         <div class="subnav">
             <button class="active" onclick="showProject('chess', this)">Chess Bot</button>
             <button onclick="showProject('other', this)">Other</button>
         </div>
-
-        <div id="chess">
+        <div id="chess" class="sub show card">
             <h3>Chess Bot</h3>
-            <p>A chess engine project.</p>
+            <p style="margin:0">A chess engine project.</p>
+            <div class="tags"><span>Chess</span><span>Engine</span></div>
         </div>
-
-        <div id="other" style="display:none">
+        <div id="other" class="sub card">
             <h3>Other Projects</h3>
+            <p style="margin:0">More coming soon.</p>
         </div>
     </div>
 
-    <div id="about" class="page" style="display:none">
+    <div id="about" class="page">
         <h2>About</h2>
-        <p>I'm Benjamin, interested in mathematics, computer science, and AI.</p>
+        <div class="card">
+            <p style="margin:0">I'm Benjamin, interested in mathematics, computer science, and AI.</p>
+            <div class="tags"><span>Mathematics</span><span>Computer Science</span><span>AI</span></div>
+        </div>
     </div>
 
-    <script>
-        function showPage(page, button) {
-            document.querySelectorAll('.page').forEach(p => {
-                p.style.display = 'none';
-            });
+</div>
 
-            document.getElementById(page).style.display = 'block';
+<script>
+    const rnd = (a, b) => Math.floor(a + Math.random() * (b - a));
+    const hsl = (h, s, l) => `hsl(${h}, ${s}%, ${l}%)`;
 
-            document.querySelectorAll('nav button').forEach(b => {
-                b.classList.remove('active');
-            });
+    // weight = % chance; make returns [background css, isDark]
+    const RARITIES = [
+        { name: 'Common',    weight: 40,  color: '#9aa0a6',
+          make: () => [hsl(rnd(0, 360), rnd(8, 20), rnd(88, 95)), false] },
+        { name: 'Uncommon',  weight: 25,  color: '#3fb950',
+          make: () => [hsl(rnd(80, 170), rnd(35, 55), rnd(78, 88)), false] },
+        { name: 'Rare',      weight: 15,  color: '#3b82f6',
+          make: () => [hsl(rnd(200, 250), rnd(60, 80), rnd(28, 42)), true] },
+        { name: 'Epic',      weight: 9,   color: '#a855f7',
+          make: () => {
+              const h = rnd(260, 320);
+              return [`linear-gradient(135deg, ${hsl(h, 70, 22)}, ${hsl(h + 50, 80, 38)})`, true];
+          } },
+        { name: 'Mythic',    weight: 5,   color: '#ef4444',
+          make: () => {
+              const h = rnd(350, 360);
+              return [`radial-gradient(circle at 20% 20%, ${hsl(h, 85, 45)}, ${hsl(h, 80, 10)})`, true];
+          } },
+        { name: 'Legendary', weight: 3.5, color: '#f5b301',
+          make: () => ['linear-gradient(120deg, #b8860b, #f5b301, #fff2a8, #f5b301, #b8860b)', false], legendary: true },
+        { name: 'Celestial', weight: 1.5, color: '#ff8c00',
+          make: () => ['linear-gradient(120deg, #ff0080, #ff8c00, #ffe600, #00e676, #00b0ff, #d500f9, #ff0080)', true], legendary: true },
+        { name: 'Cosmic',    weight: 0.9, color: '#38bdf8',
+          make: () => ['linear-gradient(120deg, #0f0c29, #302b63, #5b2a86, #24243e, #0f0c29)', true], legendary: true },
+        { name: 'Secret',  weight: 0.1, color: '#00ffa3',
+          make: () => ['linear-gradient(120deg, #000000, #00ffa3, #000000, #ff00e5, #000000)', true], legendary: true }
+    ];
 
-            button.classList.add('active');
+    function roll() {
+        let r = Math.random() * 100, pick = RARITIES[0];
+        for (const x of RARITIES) {
+            if (r < x.weight) { pick = x; break; }
+            r -= x.weight;
         }
+        const [bg, dark] = pick.make();
+        const root = document.documentElement.style;
 
-        function showProject(project, button) {
-            document.getElementById('chess').style.display = 'none';
-            document.getElementById('other').style.display = 'none';
+        document.body.style.background = bg;
+        document.body.style.backgroundSize = '300% 300%';
+        document.body.classList.toggle('legendary', !!pick.legendary);
 
-            document.getElementById(project).style.display = 'block';
+        root.setProperty('--fg', dark ? '#f5f5f7' : '#1a1a1a');
+        root.setProperty('--card', dark ? 'rgba(0,0,0,.28)' : 'rgba(255,255,255,.6)');
+        root.setProperty('--line', dark ? 'rgba(255,255,255,.2)' : 'rgba(0,0,0,.12)');
+        root.setProperty('--rarity', pick.color);
 
-            document.querySelectorAll('.subnav button').forEach(b => {
-                b.classList.remove('active');
-            });
+        document.getElementById('rName').textContent = pick.name;
+        document.getElementById('rOdds').textContent = `(${pick.weight}%)`;
+    }
 
-            button.classList.add('active');
-        }
-    </script>
+    function showPage(id, btn) {
+        document.querySelectorAll('.page').forEach(p => p.classList.remove('show'));
+        document.getElementById(id).classList.add('show');
+        document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    }
 
+    function showProject(id, btn) {
+        document.querySelectorAll('.sub').forEach(p => p.classList.remove('show'));
+        document.getElementById(id).classList.add('show');
+        document.querySelectorAll('.subnav button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    roll();
+</script>
 </body>
 </html>
