@@ -487,10 +487,11 @@
       const score = match[3] === "cp"
         ? scoreValue
         : Math.sign(scoreValue) * (10000 - Math.abs(scoreValue));
+      const mate = match[3] === "mate" ? scoreValue : null;
       const move = match[5];
       const previous = analysis.infos.get(multipv);
       if (!previous || depth >= previous.depth) {
-        analysis.infos.set(multipv, { depth, multipv, score, move });
+        analysis.infos.set(multipv, { depth, multipv, score, mate, move });
       }
     }
 
@@ -585,6 +586,11 @@
       return `${move.from}${move.to}${move.promotion || ""}`;
     }
 
+    function matePriority(mate) {
+      if (mate === null) return 0;
+      return mate > 0 ? 100000 - mate * 1000 : -100000 - mate * 1000;
+    }
+
     async function chooseBotMove(generation) {
       const botColor = game.turn();
       const enemyColor = botColor === "w" ? "b" : "w";
@@ -597,14 +603,14 @@
       const analysis = await analyzeWithStockfish(game.fen(), legalMoves.length, depth, generation);
       if (!analysis || generation !== botGeneration) return null;
 
-      const engineScores = new Map(analysis.infos.map(info => [info.move, info.score]));
+      const engineScores = new Map(analysis.infos.map(info => [info.move, info]));
       if (!engineScores.size) throw new Error("Stockfish returned no candidate move evaluations.");
       const before = copyBoard();
       const candidates = [];
 
       for (const move of legalMoves) {
-        const score = engineScores.get(toUciMove(move));
-        if (score === undefined) continue;
+        const engineInfo = engineScores.get(toUciMove(move));
+        if (!engineInfo) continue;
         const movingPiece = game.get(move.from);
         game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
         const after = copyBoard();
@@ -620,7 +626,8 @@
 
         candidates.push({
           move,
-          winChance: centipawnToAccuracy(score),
+          winChance: centipawnToAccuracy(engineInfo.score),
+          mate: engineInfo.mate,
           piece: movingPiece.type,
           capture,
           check: game.in_check(),
@@ -662,6 +669,7 @@
         score += weights.opponent_replies * (1 - Math.min(candidate.opponentReplies, 30) / 30);
         score += weights.sacrifice * Number(candidate.sacrifice);
         score += weights.brilliant * Number(brilliant);
+        score += matePriority(candidate.mate);
         if (score > bestScore) {
           bestScore = score;
           bestCandidate = candidate.move;
