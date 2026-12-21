@@ -357,10 +357,11 @@
     const WEIGHT_SETTINGS = [
       { key: "accuracy", label: "Accuracy weight", min: 10, max: 20, step: 0.1, value: 20 },
       { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.1, step: 0.005, value: 0.025 },
-      { key: "desired_accuracy", label: "Target accuracy", min: 0.5, max: 1, step: 0.01, value: 0.96 },
+      { key: "desired_accuracy", label: "Target accuracy", min: 0.85, max: 1, step: 0.01, value: 0.96 },
+      { key: "forcedness", label: "Forcedness", min: -2, max: 2, step: 0.1, value: 0.25 },
       { key: "capture", label: "Capture preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "check", label: "Check preference", min: -2, max: 2, step: 0.1, value: 0 },
-      { key: "brilliant", label: "Brilliant moves", min: -2, max: 2, step: 0.1, value: 0.1 },
+      { key: "brilliant", label: "Brilliant moves", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "center_control", label: "Center control", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "castling", label: "Castling preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "piece_pawn", label: "Pawn preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -763,12 +764,16 @@
         const accuracy = Math.max(0, Math.min(1,
           1 - accuracyLoss + randomNormal() * Math.abs(weights.accuracy_variation)
         ));
+        const forcedness = candidates.length > 1
+          ? candidate.winChance - runnerUp(candidate)
+          : 1;
         const brilliant = candidate.sacrifice &&
           accuracyLoss <= 0.01 &&
           candidate.winChance >= 0.55 &&
-          candidate.winChance - runnerUp(candidate) >= 0.03;
+          forcedness >= 0.03;
         const pieceName = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[candidate.piece];
         let score = weights.accuracy * (1 - Math.abs(accuracy - weights.desired_accuracy) * 0.2);
+        score += weights.forcedness * forcedness;
         score += weights[`piece_${pieceName}`];
         score += weights.capture * Number(candidate.capture);
         score += weights.check * Number(candidate.check);
