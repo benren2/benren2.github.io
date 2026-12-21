@@ -116,15 +116,40 @@
     }
     .piece {
       display: block;
-      font-size: 1.9em;
+      font-size: 1.5em;
       line-height: 1;
-      transform: translateY(-.18em);
       -webkit-text-stroke: 1px #c39a4a;
       paint-order: stroke fill;
       filter: drop-shadow(0 2px 1px #17272370);
     }
     .piece.white-piece { color: #fffdf4; }
     .piece.black-piece { color: #163f37; }
+    #promotionDialog {
+      width: min(360px, calc(100vw - 32px));
+      padding: 22px;
+      border: 1px solid #ced5cc;
+      border-radius: 14px;
+      color: #192f2e;
+      box-shadow: 0 16px 48px #10231f55;
+    }
+    #promotionDialog::backdrop { background: #10231f99; }
+    #promotionDialog h2 { font-size: 23px; }
+    #promotionDialog p { margin: 8px 0 14px; color: #516c65; }
+    .promotion-options {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+    .promotion-options button {
+      display: grid;
+      place-items: center;
+      aspect-ratio: 1;
+      padding: 4px;
+      background: #f5e6c9;
+    }
+    .promotion-options .piece { font-size: 40px; }
+    #cancelPromotion { width: 100%; }
     .sq.dark { background: #618c7e; color: #fff; }
     .sq.last { background: #f3d375; }
     .sq.dark.last { background: #c4b454; }
@@ -347,6 +372,18 @@
     </article>
   </main>
 
+  <dialog id="promotionDialog" aria-labelledby="promotionTitle">
+      <h2 id="promotionTitle">Promote pawn</h2>
+      <p>Choose a piece for your pawn.</p>
+      <div class="promotion-options" role="group" aria-label="Promotion piece">
+        <button type="button" data-promotion="q" aria-label="Promote to queen"></button>
+        <button type="button" data-promotion="r" aria-label="Promote to rook"></button>
+        <button type="button" data-promotion="b" aria-label="Promote to bishop"></button>
+        <button type="button" data-promotion="n" aria-label="Promote to knight"></button>
+      </div>
+      <button id="cancelPromotion" type="button">Cancel</button>
+  </dialog>
+
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
   <script>
     const $ = id => document.getElementById(id);
@@ -393,6 +430,7 @@
     let readyWaiter = null;
     let activeAnalysis = null;
     let botError = null;
+    let pendingPromotion = null;
 
     function formatWeight(setting, value) {
       const precision = Math.max(2, (String(setting.step).split(".")[1] || "").length);
@@ -920,6 +958,19 @@
     function clickSquare(name) {
       if (game.game_over() || botThinking || game.turn() !== humanColor) return;
       if (selected) {
+        const legalMoves = game.moves({ square: selected, verbose: true }).filter(move => move.to === name);
+        if (legalMoves.some(move => move.promotion)) {
+          pendingPromotion = { from: selected, to: name };
+          const colorClass = game.turn() === "w" ? "white-piece" : "black-piece";
+          for (const button of document.querySelectorAll("[data-promotion]")) {
+            const icon = document.createElement("span");
+            icon.className = `piece ${colorClass}`;
+            icon.textContent = GLYPH[button.dataset.promotion];
+            button.replaceChildren(icon);
+          }
+          $("promotionDialog").showModal();
+          return;
+        }
         const move = game.move({ from: selected, to: name, promotion: "q" });
         if (move) {
           selected = null;
@@ -931,6 +982,16 @@
       const piece = game.get(name);
       selected = piece && piece.color === humanColor ? name : null;
       draw();
+    }
+
+    function completePromotion(promotion) {
+      if (!pendingPromotion) return;
+      game.move({ ...pendingPromotion, promotion });
+      pendingPromotion = null;
+      $("promotionDialog").close();
+      selected = null;
+      draw();
+      scheduleBotTurn();
     }
 
     function newGame() {
@@ -979,6 +1040,16 @@
     $("playWhite").onclick = () => startGameAs("w");
     $("playBlack").onclick = () => startGameAs("b");
     $("undo").onclick = undoTurn;
+    for (const button of document.querySelectorAll("[data-promotion]")) {
+      button.addEventListener("click", () => completePromotion(button.dataset.promotion));
+    }
+    $("cancelPromotion").onclick = () => {
+      pendingPromotion = null;
+      $("promotionDialog").close();
+    };
+    $("promotionDialog").addEventListener("cancel", () => {
+      pendingPromotion = null;
+    });
 
     draw();
   </script>
