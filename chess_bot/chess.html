@@ -5,14 +5,141 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Chess Bot · Benjamin Ren</title>
 <style>
-    body { margin: 0 auto; max-width: 850px; padding: 36px 24px; line-height: 1.6; background: #f1f1f3; color: #1a1a1a;
-           font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+    :root { --bg:#14172b; --panel:#1e2240; --fg:#eef0ff; --accent:#ffc857; --light:#d9dcef; --dark:#5b63a8; }
+    * { box-sizing: border-box; }
+    body { margin:0 auto; max-width:960px; padding:24px 16px 60px; background:var(--bg); color:var(--fg);
+           font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif; }
+    a { color:var(--accent); }
+    h1 { margin:12px 0 20px; font-size:36px; }
+    main { display:flex; flex-wrap:wrap; gap:24px; align-items:flex-start; }
+    .left { flex:1 1 320px; max-width:520px; }
+    #board { display:grid; grid-template-columns:repeat(8,1fr); border:6px solid var(--panel); border-radius:10px;
+             box-shadow:0 20px 50px #0008; container-type:inline-size; }
+    .sq { aspect-ratio:1; border:0; padding:0; cursor:pointer; background:var(--light); font-size:9cqw; line-height:1; position:relative; }
+    .sq.d { background:var(--dark); }
+    .sq.last { box-shadow:inset 0 0 0 100px #ffc85766; }
+    .sq.sel { box-shadow:inset 0 0 0 4px var(--accent); }
+    .sq.hint::after { content:""; position:absolute; inset:37%; border-radius:50%; background:#14172b66; }
+    .sq.hint.take::after { inset:6%; background:none; border:4px solid #14172b66; }
+    .w { color:#fff; text-shadow:0 0 2px #000,0 2px 3px #000; }
+    .b { color:#10111c; text-shadow:0 0 2px #fff8; }
+    #status { font-weight:600; min-height:1.5em; }
+    #moves { opacity:.7; font-size:14px; }
+    button.btn { font:inherit; color:var(--fg); background:var(--panel); border:1px solid #ffffff33; border-radius:8px; padding:6px 14px; cursor:pointer; }
+    button.btn.on { background:var(--accent); color:var(--bg); }
+    .panel { flex:1 1 280px; background:var(--panel); border-radius:14px; padding:16px; }
+    label { display:grid; grid-template-columns:1fr auto; font-size:13px; margin-top:10px; }
+    input { grid-column:1/-1; width:100%; accent-color:var(--accent); }
+    pre { font-size:11px; white-space:pre-wrap; }
 </style>
 </head>
 <body>
-    <a href="../index.html">← Home</a>
-    <h1>Chess Bot</h1>
-    <p>A chess bot with a customizable playing style, built on Stockfish.</p>
-    <p><a href="chess_bot.py">View the code</a></p>
+<a href="../index.html">← Home</a>
+<h1>Chess Bot</h1>
+<main>
+    <div class="left">
+        <p id="status"></p>
+        <div id="board"></div>
+        <p>
+            <button class="btn" id="undo">Undo</button>
+            <button class="btn" id="reset">New game</button>
+            <button class="btn" id="flip">Flip board</button>
+        </p>
+        <p id="moves"></p>
+        <p><a href="chess_bot.py">View the code</a></p>
+    </div>
+    <div class="panel">
+        <button class="btn on" data-phase="start">Opening</button>
+        <button class="btn" data-phase="end">Endgame</button>
+        <div id="sliders"></div>
+        <p><button class="btn" id="copy">Copy weights</button></p>
+        <pre id="json"></pre>
+    </div>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const game = new Chess();
+const GLYPH = { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚' };
+let selected = null, flipped = false, phase = 'start';
+
+function draw() {
+    const history = game.history({ verbose: true });
+    const last = history[history.length - 1];
+    const targets = selected ? game.moves({ square: selected, verbose: true }) : [];
+    $('board').innerHTML = '';
+    for (let i = 0; i < 64; i++) {
+        const j = flipped ? 63 - i : i;
+        const file = j % 8, rank = 8 - Math.floor(j / 8);
+        const name = 'abcdefgh'[file] + rank;
+        const piece = game.get(name);
+        const sq = document.createElement('button');
+        sq.className = 'sq';
+        sq.setAttribute('aria-label', name);
+        if ((file + rank) % 2) sq.classList.add('d');
+        if (last && (last.from === name || last.to === name)) sq.classList.add('last');
+        if (selected === name) sq.classList.add('sel');
+        if (targets.some(m => m.to === name)) sq.classList.add('hint');
+        if (piece) {
+            sq.classList.add('take');
+            sq.innerHTML = `<span class="${piece.color}">${GLYPH[piece.type]}\uFE0E</span>`;
+        }
+        sq.onclick = () => click(name);
+        $('board').appendChild(sq);
+    }
+    const side = game.turn() === 'w' ? 'White' : 'Black';
+    $('status').textContent = game.in_checkmate() ? `Checkmate. ${side} loses.`
+        : game.in_draw() || game.in_stalemate() || game.in_threefold_repetition() ? 'Draw.'
+        : `${side} to move${game.in_check() ? ' (check)' : ''}`;
+    $('moves').textContent = game.history().map((m, i) => (i % 2 ? '' : `${i / 2 + 1}. `) + m).join(' ');
+}
+
+function click(name) {
+    const moved = selected && game.move({ from: selected, to: name, promotion: 'q' });
+    const piece = game.get(name);
+    selected = !moved && piece && piece.color === game.turn() && selected !== name ? name : null;
+    draw();
+}
+
+$('undo').onclick = () => { game.undo(); selected = null; draw(); };
+$('reset').onclick = () => { game.reset(); selected = null; draw(); };
+$('flip').onclick = () => { flipped = !flipped; draw(); };
+
+const KEYS = ['accuracy','accuracy_variation','desired_accuracy','piece_pawn','piece_knight','piece_bishop',
+    'piece_rook','piece_queen','piece_king','king_pressure','opponent_replies','sacrifice','brilliant'];
+const range = k => k === 'desired_accuracy' || k === 'accuracy_variation' ? [0, 1] : [-2, 2];
+const initial = k => k === 'accuracy' || k === 'desired_accuracy' ? 1 : 0;
+const weights = {};
+for (const p of ['start', 'end']) weights[p] = Object.fromEntries(KEYS.map(k => [k, initial(k)]));
+
+function sliders() {
+    $('sliders').innerHTML = KEYS.map(k => {
+        const [min, max] = range(k);
+        return `<label>${k.replaceAll('_', ' ')}<output>${weights[phase][k]}</output>
+            <input type="range" data-key="${k}" min="${min}" max="${max}" step="0.05" value="${weights[phase][k]}"></label>`;
+    }).join('');
+    $('json').textContent = JSON.stringify(weights);
+}
+
+$('sliders').oninput = e => {
+    weights[phase][e.target.dataset.key] = Number(e.target.value);
+    e.target.previousElementSibling.textContent = e.target.value;
+    $('json').textContent = JSON.stringify(weights);
+};
+
+document.querySelectorAll('[data-phase]').forEach(btn => btn.onclick = () => {
+    phase = btn.dataset.phase;
+    document.querySelectorAll('[data-phase]').forEach(b => b.classList.toggle('on', b === btn));
+    sliders();
+});
+
+$('copy').onclick = () => navigator.clipboard.writeText(JSON.stringify(weights, null, 2))
+    .then(() => $('copy').textContent = 'Copied')
+    .catch(() => $('copy').textContent = 'Select the text below to copy');
+
+draw();
+sliders();
+</script>
 </body>
 </html>
