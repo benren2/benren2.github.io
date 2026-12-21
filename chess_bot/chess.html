@@ -203,6 +203,32 @@
     }
     .moves span { color: #6f7a74; }
     .sub { color: #536b62; font-size: 13px; }
+    .bot-settings summary {
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .bot-settings > p { margin-bottom: 12px; }
+    .weight-control { margin-top: 11px; }
+    .weight-control label {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .weight-control output {
+      min-width: 38px;
+      color: #536b62;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    .weight-control input {
+      display: block;
+      width: 100%;
+      margin: 5px 0 0;
+      padding: 0;
+      accent-color: #163f37;
+    }
     nav.row { gap: 6px; padding: 10px 0 0; }
     nav.row button {
       padding: 7px 0;
@@ -241,11 +267,11 @@
     <article>
       <section class="boardarea" aria-label="Chess game">
         <div class="bar">
-          <span class="player-name"><i class="disc white"></i>White</span>
+          <span class="player-name"><i class="disc white"></i><span id="whitePlayer">White · You</span></span>
         </div>
         <div id="board" aria-label="Chessboard"></div>
         <div class="bar">
-          <span class="player-name"><i class="disc"></i>Black</span>
+          <span class="player-name"><i class="disc"></i><span id="blackPlayer">Black · Bot</span></span>
         </div>
         <nav class="row" aria-label="Board controls">
           <button id="flip">Flip board</button>
@@ -255,6 +281,12 @@
       <aside>
         <h2 id="status" aria-live="polite">White to move</h2>
         <p id="hint">Select a piece, then choose a highlighted square.</p>
+
+        <details class="card bot-settings">
+          <summary>Bot weights</summary>
+          <p class="sub">Tune what the bot values. Changes apply on its next move.</p>
+          <div id="weightControls"></div>
+        </details>
 
         <div class="card">
           <div class="row">
@@ -277,15 +309,274 @@
     const $ = id => document.getElementById(id);
     const game = new Chess();
     const GLYPH = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
+    const FILES = "abcdefgh";
+    const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
+    const MATERIAL_CP = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 0 };
+    const WEIGHT_SETTINGS = [
+      { key: "accuracy", label: "Move accuracy", min: 0, max: 5, step: 0.1, value: 2 },
+      { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.2, step: 0.01, value: 0.025 },
+      { key: "desired_accuracy", label: "Target accuracy", min: 0.5, max: 1, step: 0.01, value: 0.96 },
+      { key: "piece_pawn", label: "Pawn preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "piece_knight", label: "Knight preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "piece_bishop", label: "Bishop preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "piece_rook", label: "Rook preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "piece_queen", label: "Queen preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "piece_king", label: "King preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "king_pressure", label: "King pressure", min: -2, max: 2, step: 0.1, value: 0.25 },
+      { key: "opponent_replies", label: "Limit opponent replies", min: -2, max: 2, step: 0.1, value: 0.15 },
+      { key: "sacrifice", label: "Sacrifice preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "brilliant", label: "Brilliant moves", min: -2, max: 2, step: 0.1, value: 0.1 }
+    ];
+    const weights = Object.fromEntries(WEIGHT_SETTINGS.map(setting => [setting.key, setting.value]));
 
     let selected = null;
     let flipped = false;
+    let humanColor = "w";
+    let botThinking = false;
+    let botTimer = null;
+    let botGeneration = 0;
+
+    function renderWeightControls() {
+      $("weightControls").innerHTML = WEIGHT_SETTINGS.map(({ key, label, min, max, step, value }) => `
+        <div class="weight-control">
+          <label for="weight-${key}">${label}<output id="value-${key}">${value.toFixed(2)}</output></label>
+          <input id="weight-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}">
+        </div>
+      `).join("");
+
+      for (const setting of WEIGHT_SETTINGS) {
+        const input = $(`weight-${setting.key}`);
+        input.addEventListener("input", () => {
+          weights[setting.key] = Number(input.value);
+          $(`value-${setting.key}`).textContent = weights[setting.key].toFixed(2);
+        });
+      }
+    }
+
+    function copyBoard() {
+      return game.board().map(row => row.map(piece => piece && { ...piece }));
+    }
+
+    function squareCoords(square) {
+      return [8 - Number(square[1]), FILES.indexOf(square[0])];
+    }
+
+    function findKing(board, color) {
+      for (let row = 0; row < 8; row++) {
+        for (let file = 0; file < 8; file++) {
+          const piece = board[row][file];
+          if (piece && piece.color === color && piece.type === "k") return [row, file];
+        }
+      }
+      return null;
+    }
+
+    function attacksSquare(board, row, file, targetRow, targetFile) {
+      const piece = board[row][file];
+      if (!piece || (row === targetRow && file === targetFile)) return false;
+      const dr = targetRow - row;
+      const df = targetFile - file;
+      const absRow = Math.abs(dr);
+      const absFile = Math.abs(df);
+
+      if (piece.type === "p") {
+        return absFile === 1 && dr === (piece.color === "w" ? -1 : 1);
+      }
+      if (piece.type === "n") return (absRow === 2 && absFile === 1) || (absRow === 1 && absFile === 2);
+      if (piece.type === "k") return Math.max(absRow, absFile) === 1;
+
+      const diagonal = absRow === absFile && absRow > 0;
+      const straight = (dr === 0) !== (df === 0);
+      const slides = piece.type === "q" && (diagonal || straight) ||
+        piece.type === "b" && diagonal ||
+        piece.type === "r" && straight;
+      if (!slides) return false;
+
+      const stepRow = Math.sign(dr);
+      const stepFile = Math.sign(df);
+      for (let r = row + stepRow, f = file + stepFile; r !== targetRow || f !== targetFile; r += stepRow, f += stepFile) {
+        if (board[r][f]) return false;
+      }
+      return true;
+    }
+
+    function countAttackers(board, color, targetRow, targetFile) {
+      let count = 0;
+      for (let row = 0; row < 8; row++) {
+        for (let file = 0; file < 8; file++) {
+          const piece = board[row][file];
+          if (piece && piece.color === color && attacksSquare(board, row, file, targetRow, targetFile)) count++;
+        }
+      }
+      return count;
+    }
+
+    function kingPressureChange(before, after, attacker, enemyKing) {
+      const king = findKing(after, enemyKing);
+      if (!king) return 0;
+      let change = 0;
+      for (let row = king[0] - 1; row <= king[0] + 1; row++) {
+        for (let file = king[1] - 1; file <= king[1] + 1; file++) {
+          if (row < 0 || row > 7 || file < 0 || file > 7) continue;
+          change += countAttackers(after, attacker, row, file) - countAttackers(before, attacker, row, file);
+        }
+      }
+      return change;
+    }
+
+    function evaluatePosition(perspective) {
+      if (game.in_checkmate()) return game.turn() === perspective ? -100000 : 100000;
+      if (game.in_draw()) return 0;
+
+      const board = game.board();
+      let score = 0;
+      for (let row = 0; row < 8; row++) {
+        for (let file = 0; file < 8; file++) {
+          const piece = board[row][file];
+          if (!piece) continue;
+          const sign = piece.color === "w" ? 1 : -1;
+          const rank = 8 - row;
+          const center = 3.5 - (Math.abs(file - 3.5) + Math.abs(row - 3.5)) / 2;
+          score += sign * MATERIAL_CP[piece.type];
+          if (piece.type === "n" || piece.type === "b") score += sign * center * 12;
+          if (piece.type === "p") score += sign * (piece.color === "w" ? rank - 2 : 7 - rank) * 5;
+        }
+      }
+      if (game.in_check()) score += game.turn() === "w" ? -25 : 25;
+      return perspective === "w" ? score : -score;
+    }
+
+    function searchPosition(depth, alpha, beta, perspective) {
+      if (game.in_checkmate()) return game.turn() === perspective ? -100000 : 100000;
+      if (game.in_draw()) return 0;
+      if (depth === 0) return evaluatePosition(perspective);
+
+      const moves = game.moves({ verbose: true });
+      if (!moves.length) return game.in_check() && game.turn() === perspective ? -100000 : 0;
+      const maximizing = game.turn() === perspective;
+      let best = maximizing ? -Infinity : Infinity;
+      for (const move of moves) {
+        game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
+        const value = searchPosition(depth - 1, alpha, beta, perspective);
+        game.undo();
+        if (maximizing) {
+          best = Math.max(best, value);
+          alpha = Math.max(alpha, best);
+        } else {
+          best = Math.min(best, value);
+          beta = Math.min(beta, best);
+        }
+        if (beta <= alpha) break;
+      }
+      return best;
+    }
+
+    function centipawnToAccuracy(cp) {
+      return 1 / (1 + Math.exp(-0.00368208 * cp));
+    }
+
+    function randomNormal() {
+      const u = Math.max(Number.EPSILON, Math.random());
+      const v = Math.random();
+      return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+    }
+
+    function chooseBotMove() {
+      const botColor = game.turn();
+      const enemyColor = botColor === "w" ? "b" : "w";
+      const before = copyBoard();
+      const candidates = [];
+
+      for (const move of game.moves({ verbose: true })) {
+        const movingPiece = game.get(move.from);
+        game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
+        const after = copyBoard();
+        const replies = game.moves({ verbose: true });
+        const recaptures = replies.filter(reply => reply.to === move.to && reply.captured);
+        const cheapestRecapture = recaptures.reduce((min, reply) => Math.min(min, PIECE_VALUE[reply.piece]), Infinity);
+        const [targetRow, targetFile] = squareCoords(move.to);
+        const pieceValue = PIECE_VALUE[movingPiece.type];
+        const capturedValue = move.flags.includes("e") ? 1 : PIECE_VALUE[move.captured] || 0;
+        const hanging = cheapestRecapture < Infinity &&
+          (cheapestRecapture < pieceValue || countAttackers(after, botColor, targetRow, targetFile) === 0);
+        const winChance = centipawnToAccuracy(searchPosition(2, -Infinity, Infinity, botColor));
+
+        candidates.push({
+          move,
+          winChance,
+          piece: movingPiece.type,
+          kingPressure: kingPressureChange(before, after, botColor, enemyColor),
+          opponentReplies: replies.length,
+          sacrifice: pieceValue >= 3 && capturedValue < pieceValue && hanging
+        });
+        game.undo();
+      }
+
+      if (!candidates.length) return null;
+      const bestWin = Math.max(...candidates.map(candidate => candidate.winChance));
+      const otherBest = candidate => Math.max(
+        0,
+        ...candidates.filter(other => other !== candidate).map(other => other.winChance)
+      );
+      let bestCandidate = null;
+      let bestScore = -Infinity;
+
+      for (const candidate of candidates) {
+        const accuracyLoss = Math.max(0, bestWin - candidate.winChance);
+        const accuracy = Math.max(0, Math.min(1,
+          1 - accuracyLoss + randomNormal() * Math.abs(weights.accuracy_variation)
+        ));
+        const brilliant = candidate.sacrifice &&
+          accuracyLoss <= 0.02 &&
+          candidate.winChance >= 0.5 &&
+          otherBest(candidate) < 0.95;
+        const pieceName = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[candidate.piece];
+        let score = weights.accuracy * (1 - Math.abs(accuracy - weights.desired_accuracy));
+        score += weights[`piece_${pieceName}`];
+        score += weights.king_pressure * candidate.kingPressure / 10;
+        score += weights.opponent_replies * (1 - Math.min(candidate.opponentReplies, 30) / 30);
+        score += weights.sacrifice * Number(candidate.sacrifice);
+        score += weights.brilliant * Number(brilliant);
+        if (score > bestScore) {
+          bestScore = score;
+          bestCandidate = candidate.move;
+        }
+      }
+      return bestCandidate;
+    }
+
+    function cancelBotTurn() {
+      botGeneration++;
+      if (botTimer !== null) clearTimeout(botTimer);
+      botTimer = null;
+      botThinking = false;
+    }
+
+    function scheduleBotTurn() {
+      if (game.game_over() || game.turn() === humanColor) return;
+      botThinking = true;
+      selected = null;
+      const generation = ++botGeneration;
+      draw();
+      botTimer = setTimeout(() => {
+        if (generation !== botGeneration) return;
+        botTimer = null;
+        const move = chooseBotMove();
+        if (move) game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
+        botThinking = false;
+        draw();
+      }, 40);
+    }
 
     function draw() {
       const history = game.history({ verbose: true });
       const last = history[history.length - 1];
       const targets = selected ? game.moves({ square: selected, verbose: true }) : [];
       $("board").innerHTML = "";
+      $("whitePlayer").textContent = `White · ${humanColor === "w" ? "You" : "Bot"}`;
+      $("blackPlayer").textContent = `Black · ${humanColor === "b" ? "You" : "Bot"}`;
+      $("flip").disabled = history.length > 0 || botThinking;
+      $("undo").disabled = history.length === 0;
 
       for (let i = 0; i < 64; i++) {
         const j = flipped ? 63 - i : i;
@@ -320,10 +611,12 @@
         status = `CHECKMATE · ${side === "White" ? "BLACK" : "WHITE"} WINS`;
       } else if (game.in_draw()) {
         status = "Draw";
-      } else if (game.in_check()) {
-        status = `${side} to move · Check`;
+      } else if (botThinking) {
+        status = `${side} bot thinking…`;
+      } else if (game.turn() === humanColor) {
+        status = game.in_check() ? "Your move · Check" : "Your move";
       } else {
-        status = `${side} to move`;
+        status = game.in_check() ? `${side} bot to move · Check` : `${side} bot to move`;
       }
 
       $("status").textContent = status;
@@ -332,7 +625,11 @@
         ? game.in_checkmate()
           ? `${side} is checkmated. ${side === "White" ? "Black" : "White"} wins. Start a new game to play again.`
           : "The game is over. Start a new game to play again."
-        : "Select a piece, then choose a highlighted square.";
+        : botThinking
+          ? "The bot is choosing its move."
+          : game.turn() === humanColor
+            ? "Select one of your pieces, then choose a highlighted square."
+            : "The bot will move automatically.";
 
       const plainHistory = game.history();
       let moveRows = "";
@@ -344,33 +641,53 @@
     }
 
     function clickSquare(name) {
-      if (game.game_over()) return;
+      if (game.game_over() || botThinking || game.turn() !== humanColor) return;
       if (selected) {
         const move = game.move({ from: selected, to: name, promotion: "q" });
         if (move) {
           selected = null;
           draw();
+          scheduleBotTurn();
           return;
         }
       }
       const piece = game.get(name);
-      selected = piece && piece.color === game.turn() ? name : null;
+      selected = piece && piece.color === humanColor ? name : null;
       draw();
     }
 
     function newGame() {
+      cancelBotTurn();
       game.reset();
       selected = null;
       draw();
+      scheduleBotTurn();
     }
 
-    $("reset").onclick = newGame;
-    $("flip").onclick = () => { flipped = !flipped; draw(); };
-    $("undo").onclick = () => {
-      game.undo();
+    function flipBoard() {
+      if (game.history().length || botThinking) return;
+      cancelBotTurn();
+      flipped = !flipped;
+      humanColor = flipped ? "b" : "w";
       selected = null;
       draw();
-    };
+      scheduleBotTurn();
+    }
+
+    function undoTurn() {
+      if (!game.history().length) return;
+      cancelBotTurn();
+      game.undo();
+      if (game.turn() !== humanColor && game.history().length) game.undo();
+      selected = null;
+      draw();
+      scheduleBotTurn();
+    }
+
+    renderWeightControls();
+    $("reset").onclick = newGame;
+    $("flip").onclick = flipBoard;
+    $("undo").onclick = undoTurn;
 
     draw();
   </script>
