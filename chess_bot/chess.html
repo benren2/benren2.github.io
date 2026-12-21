@@ -768,7 +768,7 @@
           candidate.winChance >= 0.55 &&
           candidate.winChance - runnerUp(candidate) >= 0.03;
         const pieceName = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[candidate.piece];
-        let score = weights.accuracy * (1 - Math.abs(accuracy - weights.desired_accuracy));
+        let score = weights.accuracy * (1 - Math.abs(accuracy - weights.desired_accuracy) * 0.2);
         score += weights[`piece_${pieceName}`];
         score += weights.capture * Number(candidate.capture);
         score += weights.check * Number(candidate.check);
