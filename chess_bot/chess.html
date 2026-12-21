@@ -118,7 +118,7 @@
       display: block;
       font-size: 2em;
       line-height: 1;
-      transform: translateY(-.16em);
+      transform: translateY(-.21em);
       -webkit-text-stroke: 1px #c39a4a;
       paint-order: stroke fill;
       filter: drop-shadow(0 2px 1px #17272370);
@@ -315,7 +315,7 @@
     const FILES = "abcdefgh";
     const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
     const WEIGHT_SETTINGS = [
-      { key: "accuracy", label: "Move accuracy", min: 0, max: 5, step: 0.1, value: 2 },
+      { key: "accuracy", label: "Accuracy weight", min: 0, max: 5, step: 0.1, value: 2 },
       { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.2, step: 0.005, value: 0.025 },
       { key: "desired_accuracy", label: "Target accuracy", min: 0.5, max: 1, step: 0.01, value: 0.96 },
       { key: "piece_pawn", label: "Pawn preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -324,6 +324,10 @@
       { key: "piece_rook", label: "Rook preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "piece_queen", label: "Queen preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "piece_king", label: "King preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "capture", label: "Capture preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "check", label: "Check preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "center_control", label: "Center control", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "castling", label: "Castling preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "king_pressure", label: "King pressure", min: -2, max: 2, step: 0.05, value: 0.25 },
       { key: "opponent_replies", label: "Limit opponent replies", min: -2, max: 2, step: 0.05, value: 0.15 },
       { key: "sacrifice", label: "Sacrifice preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -431,6 +435,12 @@
         }
       }
       return count;
+    }
+
+    function centerControlChange(before, after, attacker) {
+      const centerSquares = [[3, 3], [3, 4], [4, 3], [4, 4]];
+      return centerSquares.reduce((change, [row, file]) =>
+        change + countAttackers(after, attacker, row, file) - countAttackers(before, attacker, row, file), 0);
     }
 
     function kingPressureChange(before, after, attacker, enemyKing) {
@@ -604,6 +614,7 @@
         const [targetRow, targetFile] = squareCoords(move.to);
         const pieceValue = PIECE_VALUE[movingPiece.type];
         const capturedValue = move.flags.includes("e") ? 1 : PIECE_VALUE[move.captured] || 0;
+        const capture = capturedValue > 0;
         const hanging = cheapestRecapture < Infinity &&
           (cheapestRecapture < pieceValue || countAttackers(after, botColor, targetRow, targetFile) === 0);
 
@@ -611,6 +622,10 @@
           move,
           winChance: centipawnToAccuracy(score),
           piece: movingPiece.type,
+          capture,
+          check: game.in_check(),
+          centerControl: centerControlChange(before, after, botColor),
+          castling: move.flags.includes("k") || move.flags.includes("q"),
           kingPressure: kingPressureChange(before, after, botColor, enemyColor),
           opponentReplies: replies.length,
           sacrifice: pieceValue >= 3 && capturedValue < pieceValue && hanging
@@ -620,10 +635,6 @@
 
       if (!candidates.length) throw new Error("Stockfish did not evaluate any legal moves.");
       const bestWin = Math.max(...candidates.map(candidate => candidate.winChance));
-      const otherBest = candidate => Math.max(
-        0,
-        ...candidates.filter(other => other !== candidate).map(other => other.winChance)
-      );
       let bestCandidate = null;
       let bestScore = -Infinity;
 
@@ -634,11 +645,14 @@
         ));
         const brilliant = candidate.sacrifice &&
           accuracyLoss <= 0.02 &&
-          candidate.winChance >= 0.5 &&
-          otherBest(candidate) < 0.95;
+          candidate.winChance >= 0.5;
         const pieceName = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[candidate.piece];
         let score = weights.accuracy * (1 - Math.abs(accuracy - weights.desired_accuracy));
         score += weights[`piece_${pieceName}`];
+        score += weights.capture * Number(candidate.capture);
+        score += weights.check * Number(candidate.check);
+        score += weights.center_control * candidate.centerControl / 4;
+        score += weights.castling * Number(candidate.castling);
         score += weights.king_pressure * candidate.kingPressure / 10;
         score += weights.opponent_replies * (1 - Math.min(candidate.opponentReplies, 30) / 30);
         score += weights.sacrifice * Number(candidate.sacrifice);
