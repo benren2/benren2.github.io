@@ -311,7 +311,6 @@
     const GLYPH = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
     const FILES = "abcdefgh";
     const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
-    const MATERIAL_CP = { p: 100, n: 320, b: 335, r: 500, q: 900, k: 0 };
     const WEIGHT_SETTINGS = [
       { key: "accuracy", label: "Move accuracy", min: 0, max: 5, step: 0.1, value: 2 },
       { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.2, step: 0.01, value: 0.025 },
@@ -335,6 +334,12 @@
     let botThinking = false;
     let botTimer = null;
     let botGeneration = 0;
+    let stockfishWorker = null;
+    let stockfishReadyPromise = null;
+    let initializationWaiter = null;
+    let readyWaiter = null;
+    let activeAnalysis = null;
+    let botError = null;
 
     function renderWeightControls() {
       $("weightControls").innerHTML = WEIGHT_SETTINGS.map(({ key, label, min, max, step, value }) => `
@@ -424,55 +429,123 @@
       return change;
     }
 
-    function evaluatePosition(perspective) {
-      if (game.in_checkmate()) return game.turn() === perspective ? -100000 : 100000;
-      if (game.in_draw()) return 0;
-
-      const board = game.board();
-      let score = 0;
-      for (let row = 0; row < 8; row++) {
-        for (let file = 0; file < 8; file++) {
-          const piece = board[row][file];
-          if (!piece) continue;
-          const sign = piece.color === "w" ? 1 : -1;
-          const rank = 8 - row;
-          const center = 3.5 - (Math.abs(file - 3.5) + Math.abs(row - 3.5)) / 2;
-          score += sign * MATERIAL_CP[piece.type];
-          if (piece.type === "n" || piece.type === "b") score += sign * center * 12;
-          if (piece.type === "p") score += sign * (piece.color === "w" ? rank - 2 : 7 - rank) * 5;
-        }
-      }
-      if (game.in_check()) score += game.turn() === "w" ? -25 : 25;
-      return perspective === "w" ? score : -score;
-    }
-
-    function searchPosition(depth, alpha, beta, perspective) {
-      if (game.in_checkmate()) return game.turn() === perspective ? -100000 : 100000;
-      if (game.in_draw()) return 0;
-      if (depth === 0) return evaluatePosition(perspective);
-
-      const moves = game.moves({ verbose: true });
-      if (!moves.length) return game.in_check() && game.turn() === perspective ? -100000 : 0;
-      const maximizing = game.turn() === perspective;
-      let best = maximizing ? -Infinity : Infinity;
-      for (const move of moves) {
-        game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
-        const value = searchPosition(depth - 1, alpha, beta, perspective);
-        game.undo();
-        if (maximizing) {
-          best = Math.max(best, value);
-          alpha = Math.max(alpha, best);
-        } else {
-          best = Math.min(best, value);
-          beta = Math.min(beta, best);
-        }
-        if (beta <= alpha) break;
-      }
-      return best;
-    }
-
     function centipawnToAccuracy(cp) {
       return 1 / (1 + Math.exp(-0.00368208 * cp));
+    }
+
+    function engineError(error) {
+      const reason = error instanceof Error ? error : new Error(String(error));
+      const worker = stockfishWorker;
+      stockfishWorker = null;
+      stockfishReadyPromise = null;
+      if (worker) worker.terminate();
+      const initialize = initializationWaiter;
+      initializationWaiter = null;
+      if (initialize) initialize.reject(reason);
+      const ready = readyWaiter;
+      readyWaiter = null;
+      if (ready) ready.reject(reason);
+      const analysis = activeAnalysis;
+      activeAnalysis = null;
+      if (analysis) analysis.reject(reason);
+    }
+
+    function recordEngineInfo(line, analysis) {
+      if (/\b(?:lowerbound|upperbound)\b/.test(line)) return;
+      const match = line.match(/\bdepth (\d+)\b.*?\bmultipv (\d+)\b.*?\bscore (cp|mate) (-?\d+)\b.*?\bpv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+      if (!match) return;
+      const depth = Number(match[1]);
+      const multipv = Number(match[2]);
+      const scoreValue = Number(match[4]);
+      const score = match[3] === "cp"
+        ? scoreValue
+        : Math.sign(scoreValue) * (10000 - Math.abs(scoreValue));
+      const move = match[5];
+      const previous = analysis.infos.get(multipv);
+      if (!previous || depth >= previous.depth) {
+        analysis.infos.set(multipv, { depth, multipv, score, move });
+      }
+    }
+
+    function handleEngineMessage(event) {
+      const line = String(event.data).trim();
+      if (line === "uciok") {
+        stockfishWorker.postMessage("isready");
+        return;
+      }
+      if (line === "readyok") {
+        if (initializationWaiter) {
+          const waiter = initializationWaiter;
+          initializationWaiter = null;
+          waiter.resolve();
+        } else if (readyWaiter) {
+          const waiter = readyWaiter;
+          readyWaiter = null;
+          waiter.resolve();
+        }
+        return;
+      }
+      if (activeAnalysis && line.startsWith("info ")) {
+        recordEngineInfo(line, activeAnalysis);
+      } else if (activeAnalysis && line.startsWith("bestmove ")) {
+        const analysis = activeAnalysis;
+        activeAnalysis = null;
+        analysis.resolve({
+          bestMove: line.split(/\s+/)[1],
+          infos: [...analysis.infos.values()].sort((a, b) => a.multipv - b.multipv)
+        });
+      }
+    }
+
+    function ensureStockfish() {
+      if (stockfishReadyPromise) return stockfishReadyPromise;
+      const ready = new Promise((resolve, reject) => {
+        initializationWaiter = { resolve, reject };
+        try {
+          stockfishWorker = new Worker(new URL("./stockfish/stockfish-19-lite-single.js", window.location.href));
+        } catch (error) {
+          initializationWaiter = null;
+          reject(error);
+          return;
+        }
+        stockfishWorker.onmessage = handleEngineMessage;
+        stockfishWorker.onerror = event => engineError(event.message || "Stockfish failed to load.");
+        stockfishWorker.postMessage("uci");
+      });
+      stockfishReadyPromise = ready;
+      ready.catch(() => {
+        if (stockfishReadyPromise === ready) stockfishReadyPromise = null;
+      });
+      return ready;
+    }
+
+    function waitForEngineReady() {
+      return new Promise((resolve, reject) => {
+        if (!stockfishWorker) {
+          reject(new Error("Stockfish worker is not available."));
+          return;
+        }
+        if (readyWaiter) {
+          reject(new Error("Stockfish is already processing a command."));
+          return;
+        }
+        readyWaiter = { resolve, reject };
+        stockfishWorker.postMessage("isready");
+      });
+    }
+
+    async function analyzeWithStockfish(fen, multipv, depth, generation) {
+      await ensureStockfish();
+      if (generation !== botGeneration) return null;
+      stockfishWorker.postMessage(`setoption name MultiPV value ${multipv}`);
+      await waitForEngineReady();
+      if (generation !== botGeneration) return null;
+
+      return new Promise((resolve, reject) => {
+        activeAnalysis = { infos: new Map(), resolve, reject };
+        stockfishWorker.postMessage(`position fen ${fen}`);
+        stockfishWorker.postMessage(`go depth ${depth}`);
+      });
     }
 
     function randomNormal() {
@@ -481,13 +554,30 @@
       return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
     }
 
-    function chooseBotMove() {
+    function toUciMove(move) {
+      return `${move.from}${move.to}${move.promotion || ""}`;
+    }
+
+    async function chooseBotMove(generation) {
       const botColor = game.turn();
       const enemyColor = botColor === "w" ? "b" : "w";
+      const legalMoves = game.moves({ verbose: true });
+      if (!legalMoves.length) return null;
+      const depth = legalMoves.length > 100 ? 4 :
+        legalMoves.length > 60 ? 5 :
+          legalMoves.length > 40 ? 6 :
+            legalMoves.length > 25 ? 7 : 8;
+      const analysis = await analyzeWithStockfish(game.fen(), legalMoves.length, depth, generation);
+      if (!analysis || generation !== botGeneration) return null;
+
+      const engineScores = new Map(analysis.infos.map(info => [info.move, info.score]));
+      if (!engineScores.size) throw new Error("Stockfish returned no candidate move evaluations.");
       const before = copyBoard();
       const candidates = [];
 
-      for (const move of game.moves({ verbose: true })) {
+      for (const move of legalMoves) {
+        const score = engineScores.get(toUciMove(move));
+        if (score === undefined) continue;
         const movingPiece = game.get(move.from);
         game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
         const after = copyBoard();
@@ -499,11 +589,10 @@
         const capturedValue = move.flags.includes("e") ? 1 : PIECE_VALUE[move.captured] || 0;
         const hanging = cheapestRecapture < Infinity &&
           (cheapestRecapture < pieceValue || countAttackers(after, botColor, targetRow, targetFile) === 0);
-        const winChance = centipawnToAccuracy(searchPosition(2, -Infinity, Infinity, botColor));
 
         candidates.push({
           move,
-          winChance,
+          winChance: centipawnToAccuracy(score),
           piece: movingPiece.type,
           kingPressure: kingPressureChange(before, after, botColor, enemyColor),
           opponentReplies: replies.length,
@@ -512,7 +601,7 @@
         game.undo();
       }
 
-      if (!candidates.length) return null;
+      if (!candidates.length) throw new Error("Stockfish did not evaluate any legal moves.");
       const bestWin = Math.max(...candidates.map(candidate => candidate.winChance));
       const otherBest = candidate => Math.max(
         0,
@@ -549,11 +638,17 @@
       botGeneration++;
       if (botTimer !== null) clearTimeout(botTimer);
       botTimer = null;
+      if (activeAnalysis && stockfishWorker) {
+        const analysis = activeAnalysis;
+        activeAnalysis = null;
+        stockfishWorker.postMessage("stop");
+        analysis.reject(new Error("Stockfish search cancelled."));
+      }
       botThinking = false;
     }
 
     function scheduleBotTurn() {
-      if (game.game_over() || game.turn() === humanColor) return;
+      if (game.game_over() || game.turn() === humanColor || botError) return;
       botThinking = true;
       selected = null;
       const generation = ++botGeneration;
@@ -561,11 +656,24 @@
       botTimer = setTimeout(() => {
         if (generation !== botGeneration) return;
         botTimer = null;
-        const move = chooseBotMove();
+        makeBotMove(generation);
+      }, 40);
+    }
+
+    async function makeBotMove(generation) {
+      try {
+        const move = await chooseBotMove(generation);
+        if (generation !== botGeneration) return;
         if (move) game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
         botThinking = false;
         draw();
-      }, 40);
+      } catch (error) {
+        if (generation !== botGeneration) return;
+        botThinking = false;
+        botError = `Stockfish unavailable: ${error.message || String(error)}`;
+        draw();
+        console.error("Stockfish engine error:", error);
+      }
     }
 
     function draw() {
@@ -576,7 +684,8 @@
       $("whitePlayer").textContent = `White · ${humanColor === "w" ? "You" : "Bot"}`;
       $("blackPlayer").textContent = `Black · ${humanColor === "b" ? "You" : "Bot"}`;
       $("flip").disabled = history.length > 0 || botThinking;
-      $("undo").disabled = history.length === 0;
+      $("undo").disabled = history.length === 0 || botThinking;
+      $("reset").disabled = botThinking;
 
       for (let i = 0; i < 64; i++) {
         const j = flipped ? 63 - i : i;
@@ -607,7 +716,9 @@
 
       const side = game.turn() === "w" ? "White" : "Black";
       let status;
-      if (game.in_checkmate()) {
+      if (botError) {
+        status = "BOT UNAVAILABLE";
+      } else if (game.in_checkmate()) {
         status = `CHECKMATE · ${side === "White" ? "BLACK" : "WHITE"} WINS`;
       } else if (game.in_draw()) {
         status = "Draw";
@@ -621,15 +732,17 @@
 
       $("status").textContent = status;
       $("status").className = game.in_checkmate() ? "checkmate" : "";
-      $("hint").textContent = game.game_over()
+      $("hint").textContent = botError || (game.game_over()
         ? game.in_checkmate()
           ? `${side} is checkmated. ${side === "White" ? "Black" : "White"} wins. Start a new game to play again.`
           : "The game is over. Start a new game to play again."
         : botThinking
-          ? "The bot is choosing its move."
+          ? stockfishReadyPromise
+            ? "Stockfish is evaluating candidate moves."
+            : "Loading Stockfish and evaluating candidate moves."
           : game.turn() === humanColor
             ? "Select one of your pieces, then choose a highlighted square."
-            : "The bot will move automatically.";
+            : "The bot will move automatically.");
 
       const plainHistory = game.history();
       let moveRows = "";
@@ -658,6 +771,7 @@
 
     function newGame() {
       cancelBotTurn();
+      botError = null;
       game.reset();
       selected = null;
       draw();
