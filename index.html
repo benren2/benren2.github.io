@@ -5,51 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Benjamin Ren</title>
 <style>
-    :root {
-        --bg: #f1f1f3;
-        --fg: #1a1a1a;
-        --card: rgba(255,255,255,.6);
-        --line: rgba(0,0,0,.12);
-        --rarity: #9aa0a6;
-    }
-
+    :root { --bg: #f1f1f3; --fg: #1a1a1a; --card: rgba(255,255,255,.6); --line: rgba(0,0,0,.12); --rarity: #9aa0a6; }
     * { box-sizing: border-box; }
-
     body {
-        margin: 0;
-        min-height: 100vh;
+        margin: 0; min-height: 100vh; line-height: 1.6;
         font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-        color: var(--fg);
-        background: var(--bg);
-        background-size: 300% 300%;
+        color: var(--fg); background: var(--bg); background-size: 300% 300%;
         transition: background .5s, color .5s;
-        line-height: 1.6;
     }
-
     body.legendary { animation: shimmer 8s ease infinite; }
     @keyframes shimmer {
         0% { background-position: 0% 50%; }
         50% { background-position: 100% 50%; }
         100% { background-position: 0% 50%; }
     }
-
     .wrap { max-width: 850px; margin: 0 auto; padding: 36px 24px 80px; }
 
     /* ---------- Top bar ---------- */
     .topbar {
         position: sticky; top: 0; z-index: 100;
-        display: flex; align-items: center; gap: 6px;
-        padding: 10px 24px;
-        background: var(--card); border-bottom: 1px solid var(--line);
-        backdrop-filter: blur(12px);
+        display: flex; align-items: center; gap: 6px; padding: 10px 24px;
+        background: var(--card); border-bottom: 1px solid var(--line); backdrop-filter: blur(12px);
     }
-    .topbar button {
+    .topbar button, .menu a {
         font: inherit; color: var(--fg); background: none; border: none; cursor: pointer;
-        padding: 8px 16px; border-radius: 999px; opacity: .7; transition: all .2s;
+        padding: 8px 16px; border-radius: 999px; opacity: .7; transition: all .2s; text-decoration: none;
     }
-    .topbar button:hover { opacity: 1; background: var(--line); }
+    .topbar button:hover, .menu a:hover { opacity: 1; background: var(--line); }
     .topbar button.active { opacity: 1; font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
-
     .dropdown { position: relative; }
     .dropdown::after { content: ""; position: absolute; top: 100%; left: 0; right: 0; height: 8px; } /* hover bridge */
     .menu {
@@ -59,21 +42,19 @@
         box-shadow: 0 8px 24px rgba(0,0,0,.18);
     }
     .dropdown:hover .menu, .dropdown:focus-within .menu { display: block; }
-    .menu button { display: block; width: 100%; text-align: left; border-radius: 8px; }
+    .menu button, .menu a { display: block; width: 100%; text-align: left; border-radius: 8px; }
 
     /* ---------- Header ---------- */
-    header { display: flex; justify-content: space-between; align-items: flex-end; flex-wrap: wrap; gap: 16px; }
     h1 { margin: 0; font-size: 42px; letter-spacing: -1px; }
     .tagline { margin: 4px 0 0; opacity: .7; }
 
+    /* ---------- Rarity ---------- */
     .rarity {
-        display: flex; align-items: center; gap: 10px;
+        display: inline-flex; align-items: center; gap: 10px;
         background: var(--card); border: 1px solid var(--line);
-        border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 13px;
-        backdrop-filter: blur(8px);
+        border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 13px; backdrop-filter: blur(8px);
     }
     .rarity .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rarity); box-shadow: 0 0 10px var(--rarity); }
-    .rarity b { color: var(--fg); }
     .rarity button {
         font: inherit; font-size: 12px; cursor: pointer; color: var(--fg);
         background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
@@ -83,17 +64,10 @@
     /* ---------- Pages ---------- */
     .page { display: none; margin-top: 36px; animation: fade .35s ease; }
     .page.show { display: block; }
-    .sub { display: none; }
-    .sub.show { display: block; animation: fade .35s ease; }
     @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-
     h2 { font-size: 28px; margin: 0 0 12px; letter-spacing: -.5px; }
     h3 { margin: 0 0 8px; }
-
-    .card {
-        background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-        padding: 24px; backdrop-filter: blur(8px);
-    }
+    .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 24px; backdrop-filter: blur(8px); }
     .tags { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
     .tags span { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); }
 </style>
@@ -105,25 +79,19 @@
     <div class="dropdown">
         <button onclick="showPage('projects', this)">Projects ▾</button>
         <div class="menu">
-            <button onclick="showProject('chess')">Chess Bot</button>
-            <button onclick="showProject('other')">Other</button>
+            <a href="chess.html">Chess Bot</a>
+            <button onclick="showOther()">Other</button>
         </div>
     </div>
     <button onclick="showPage('about', this)">About</button>
+    <button onclick="showPage('more', this)">More</button>
 </nav>
 
 <div class="wrap">
 
     <header>
-        <div>
-            <h1>Benjamin Ren</h1>
-            <p class="tagline">Math · Computer Science · AI</p>
-        </div>
-        <div class="rarity">
-            <span class="dot"></span>
-            <span><b id="rName">Common</b> <span id="rOdds"></span></span>
-            <button onclick="roll()">Reroll</button>
-        </div>
+        <h1>Benjamin Ren</h1>
+        <p class="tagline">Math · Computer Science · AI</p>
     </header>
 
     <div id="home" class="page show">
@@ -133,12 +101,7 @@
 
     <div id="projects" class="page">
         <h2>Projects</h2>
-        <div id="chess" class="sub show card">
-            <h3>Chess Bot</h3>
-            <p style="margin:0">A chess engine project.</p>
-            <div class="tags"><span>Chess</span><span>Engine</span></div>
-        </div>
-        <div id="other" class="sub card">
+        <div class="card">
             <h3>Other Projects</h3>
             <p style="margin:0">More coming soon.</p>
         </div>
@@ -149,6 +112,15 @@
         <div class="card">
             <p style="margin:0">I'm Benjamin, interested in mathematics, computer science, and AI.</p>
             <div class="tags"><span>Mathematics</span><span>Computer Science</span><span>AI</span></div>
+        </div>
+    </div>
+
+    <div id="more" class="page">
+        <h2>More</h2>
+        <div class="rarity">
+            <span class="dot"></span>
+            <span><b id="rName">Common</b> <span id="rOdds"></span></span>
+            <button onclick="roll()">Reroll</button>
         </div>
     </div>
 
@@ -182,7 +154,7 @@
           make: () => ['linear-gradient(120deg, #ff0080, #ff8c00, #ffe600, #00e676, #00b0ff, #d500f9, #ff0080)', true], legendary: true },
         { name: 'Cosmic',    weight: 0.9, color: '#38bdf8',
           make: () => ['linear-gradient(120deg, #0f0c29, #302b63, #5b2a86, #24243e, #0f0c29)', true], legendary: true },
-        { name: 'Secret',  weight: 0.1, color: '#00ffa3',
+        { name: 'Secret',    weight: 0.1, color: '#00ffa3',
           make: () => ['linear-gradient(120deg, #000000, #00ffa3, #000000, #ff00e5, #000000)', true], legendary: true }
     ];
 
@@ -216,10 +188,8 @@
         btn.classList.add('active');
     }
 
-    function showProject(id) {
+    function showOther() {
         showPage('projects', document.querySelector('.dropdown > button'));
-        document.querySelectorAll('.sub').forEach(p => p.classList.remove('show'));
-        document.getElementById(id).classList.add('show');
         document.activeElement.blur(); // closes the dropdown after a click
     }
 
