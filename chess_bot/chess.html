@@ -76,16 +76,6 @@
       background: #1f3138;
     }
     .disc.white { background: #fff; }
-    .clock {
-      min-width: 85px;
-      padding: 5px 9px;
-      border-radius: 7px;
-      background: #e1e6dd;
-      font: bold 21px monospace;
-      text-align: center;
-    }
-    .clock.active { background: #163f37; color: white; }
-    .clock.low { background: #952e22; color: white; }
     #board {
       display: grid;
       grid-template-columns: repeat(8, 1fr);
@@ -182,10 +172,6 @@
       font: 700 20px system-ui, sans-serif;
       letter-spacing: .03em;
     }
-    #status.time-win {
-      color: #842d22;
-      font-weight: 750;
-    }
     #hint {
       min-height: 38px;
       margin: 0 0 10px;
@@ -230,7 +216,6 @@
       header { margin-bottom: 2px; padding: 9px 0; }
       h1 { font-size: 24px; }
       h2 { font-size: 24px; }
-      .clock { min-width: 64px; padding: 4px; font-size: 16px; }
       .bar { min-height: 36px; font-size: 13px; }
       aside { padding-top: 0; }
       #status { font-size: 23px; }
@@ -256,16 +241,12 @@
       <section class="boardarea" aria-label="Chess game">
         <div class="bar">
           <span class="player-name"><i class="disc white"></i>White</span>
-          <strong class="clock" id="whiteClock">10:00</strong>
         </div>
         <div id="board" aria-label="Chessboard"></div>
         <div class="bar">
           <span class="player-name"><i class="disc"></i>Black</span>
-          <strong class="clock" id="blackClock">10:00</strong>
         </div>
         <nav class="row" aria-label="Board controls">
-          <button id="start" class="on">Start</button>
-          <button id="pause">Pause</button>
           <button id="flip">Flip board</button>
         </nav>
       </section>
@@ -298,27 +279,6 @@
 
     let selected = null;
     let flipped = false;
-    let running = false;
-    let active = "w";
-    let remaining = { w: 600, b: 600 };
-    let lastTick = null;
-    let timer = null;
-
-    function format(seconds) {
-      seconds = Math.max(0, Math.ceil(seconds));
-      return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    }
-
-    function paintClock() {
-      $("whiteClock").textContent = format(remaining.w);
-      $("blackClock").textContent = format(remaining.b);
-      $("whiteClock").className = "clock" +
-        (running && active === "w" ? " active" : "") +
-        (remaining.w <= 30 ? " low" : "");
-      $("blackClock").className = "clock" +
-        (running && active === "b" ? " active" : "") +
-        (remaining.b <= 30 ? " low" : "");
-    }
 
     function draw() {
       const history = game.history({ verbose: true });
@@ -367,18 +327,11 @@
 
       $("status").textContent = status;
       $("status").className = game.in_checkmate() ? "checkmate" : "";
-      if (game.game_over() && running) {
-        running = false;
-        clearInterval(timer);
-        timer = null;
-      }
       $("hint").textContent = game.game_over()
         ? game.in_checkmate()
           ? `${side} is checkmated. ${side === "White" ? "Black" : "White"} wins. Start a new game to play again.`
           : "The game is over. Start a new game to play again."
-        : running
-          ? "Clock running. Select a piece and make your move."
-          : "Select a piece, then choose a highlighted square.";
+        : "Select a piece, then choose a highlighted square.";
 
       const plainHistory = game.history();
       let moveRows = "";
@@ -387,17 +340,14 @@
       }
       $("moves").innerHTML = moveRows || "No moves yet.";
       $("moveCount").textContent = String(plainHistory.length);
-      paintClock();
     }
 
     function clickSquare(name) {
-      if (game.game_over() || remaining[active] <= 0) return;
+      if (game.game_over()) return;
       if (selected) {
         const move = game.move({ from: selected, to: name, promotion: "q" });
         if (move) {
           selected = null;
-          active = game.turn();
-          lastTick = Date.now();
           draw();
           return;
         }
@@ -407,65 +357,17 @@
       draw();
     }
 
-    function tick() {
-      if (!running) return;
-      const now = Date.now();
-      const elapsed = (now - lastTick) / 1000;
-      lastTick = now;
-      remaining[active] = Math.max(0, remaining[active] - elapsed);
-
-      if (remaining[active] <= 0) {
-        running = false;
-        clearInterval(timer);
-        timer = null;
-        $("status").textContent = active === "w" ? "Black wins on time" : "White wins on time";
-        $("status").className = "time-win";
-        $("hint").textContent = "Time has expired.";
-      }
-      paintClock();
-    }
-
-    function startClock() {
-      if (game.game_over() || remaining[active] <= 0) return;
-      if (!running) {
-        running = true;
-        lastTick = Date.now();
-        timer = setInterval(tick, 100);
-        draw();
-      }
-    }
-
-    function pauseClock() {
-      if (running) {
-        tick();
-        running = false;
-        clearInterval(timer);
-        timer = null;
-        draw();
-      }
-    }
-
     function newGame() {
       game.reset();
       selected = null;
-      running = false;
-      clearInterval(timer);
-      timer = null;
-      remaining = { w: 600, b: 600 };
-      active = "w";
-      lastTick = null;
       draw();
     }
 
-    $("start").onclick = startClock;
-    $("pause").onclick = pauseClock;
     $("reset").onclick = newGame;
     $("flip").onclick = () => { flipped = !flipped; draw(); };
     $("undo").onclick = () => {
       game.undo();
       selected = null;
-      active = game.turn();
-      if (running) lastTick = Date.now();
       draw();
     };
 
