@@ -131,7 +131,7 @@
 
     // weight = % chance; make returns [background css, isDark]
     const RARITIES = [
-        { name: 'Common',    weight: 0.1,  color: '#9aa0a6',
+        { name: 'Common',    weight: 40,  color: '#9aa0a6',
           make: () => [hsl(rnd(0, 360), rnd(8, 20), rnd(88, 95)), false] },
         { name: 'Uncommon',  weight: 25,  color: '#3fb950',
           make: () => [hsl(rnd(80, 170), rnd(35, 55), rnd(78, 88)), false] },
@@ -153,7 +153,7 @@
           make: () => ['linear-gradient(120deg, #ff0080, #ff8c00, #ffe600, #00e676, #00b0ff, #d500f9, #ff0080)', true], legendary: true },
         { name: 'Cosmic',    weight: 0.9, color: '#38bdf8',
           make: () => ['linear-gradient(120deg, #0f0c29, #302b63, #5b2a86, #24243e, #0f0c29)', true], legendary: true },
-        { name: 'Secret',    weight: 40, color: '#00ffa3',
+        { name: 'Secret',    weight: 0.1, color: '#00ffa3',
           make: () => ['linear-gradient(120deg, #000000, #00ffa3, #000000, #ff00e5, #000000)', true], legendary: true }
     ];
 
