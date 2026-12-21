@@ -165,7 +165,7 @@ def score_move(weights, board, move_san, infos):
 
         The accuracy preference is calculated as:
 
-            1 - abs(move_accuracy - desired_accuracy)
+            1 - 0.2 * abs(move_accuracy - desired_accuracy)
 
         A value of 1 therefore represents perfect accuracy.
 
@@ -235,7 +235,7 @@ def score_move(weights, board, move_san, infos):
     accuracy = 1 - features["acc"] + random.gauss(0, abs(w["accuracy_variation"]))
     accuracy = max(0.0, min(1.0, accuracy))
 
-    score = w["accuracy"] * (1 - abs(accuracy - w["desired_accuracy"]))
+    score = w["accuracy"] * (1 - abs(accuracy - w["desired_accuracy"]) * 0.2)
     score += w.get("forcedness", 0.0) * features["forcedness"]
     score += w[f"piece_{chess.piece_name(features['piece'])}"]
     score += w["king_pressure"] * features["king_pressure"] / 10
