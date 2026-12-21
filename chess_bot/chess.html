@@ -209,6 +209,31 @@
     }
     .bot-settings > p { margin-bottom: 12px; }
     .weight-reset { width: 100%; margin-top: 12px; }
+    .weight-profile {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      align-items: center;
+      gap: 8px;
+      margin: 10px 0;
+    }
+    .weight-profile select { width: 100%; padding: 7px; }
+    .weight-import { margin-top: 12px; }
+    .weight-import summary { cursor: pointer; font-weight: 650; }
+    .weight-import > p { margin: 8px 0; }
+    .weight-import textarea {
+      display: block;
+      width: 100%;
+      min-height: 180px;
+      margin-top: 8px;
+      padding: 9px;
+      border: 1px solid #ced5cc;
+      border-radius: 8px;
+      background: #fffefa;
+      color: inherit;
+      font: 12px ui-monospace, SFMono-Regular, Menlo, monospace;
+      resize: vertical;
+    }
+    .weight-import button { width: 100%; margin-top: 8px; }
     .weight-control { margin-top: 11px; }
     .weight-control label {
       display: flex;
@@ -286,9 +311,24 @@
 
         <details class="card bot-settings" open>
           <summary>Bot weights</summary>
-          <p class="sub">17 sliders tune the bot. Changes apply on its next move; brilliant moves require a sound sacrifice and a clear engine advantage.</p>
+          <p class="sub">Opening and endgame profiles blend as material is exchanged. Changes apply on the bot's next move; brilliant moves require a sound sacrifice and a clear engine advantage.</p>
+          <div class="weight-profile">
+            <label class="sub" for="weightProfile">Edit profile</label>
+            <select id="weightProfile">
+              <option value="start">Opening</option>
+              <option value="end">Endgame</option>
+            </select>
+          </div>
+          <p id="currentGamePhase" class="sub" aria-live="polite"></p>
           <div id="weightControls"></div>
           <button id="weightReset" class="weight-reset" type="button">Reset to defaults</button>
+          <details class="weight-import">
+            <summary>Paste AI weight dictionary</summary>
+            <p class="sub">Paste a flat JSON object to use the same weights throughout, or a JSON object with <code>start</code> and <code>end</code> profiles. Missing values use defaults; values are rounded to slider steps.</p>
+            <textarea id="weightDictionary" rows="8" spellcheck="false" aria-label="AI weight dictionary JSON" placeholder='{"start":{"accuracy":20},"end":{"accuracy":20}}'></textarea>
+            <button id="applyWeightDictionary" type="button">Apply dictionary</button>
+            <p id="weightImportStatus" class="sub" aria-live="polite"></p>
+          </details>
         </details>
 
         <div class="card">
@@ -333,9 +373,14 @@
       { key: "opponent_replies", label: "Limit opponent replies", min: -2, max: 2, step: 0.05, value: 0.15 },
       { key: "sacrifice", label: "Sacrifice preference", min: -2, max: 2, step: 0.1, value: 0 }
     ];
-    const weights = Object.fromEntries(WEIGHT_SETTINGS.map(setting => [setting.key, setting.value]));
+    const DEFAULT_WEIGHTS = Object.fromEntries(WEIGHT_SETTINGS.map(setting => [setting.key, setting.value]));
+    const weightProfiles = {
+      start: { ...DEFAULT_WEIGHTS },
+      end: { ...DEFAULT_WEIGHTS }
+    };
 
     let selected = null;
+    let selectedWeightProfile = "start";
     let flipped = false;
     let humanColor = "w";
     let botThinking = false;
@@ -353,30 +398,93 @@
       return Number(value).toFixed(precision);
     }
 
+    function gamePhase() {
+      const nonPawnMaterial = game.board().flat().reduce((total, piece) =>
+        total + (piece && piece.type !== "p" && piece.type !== "k" ? PIECE_VALUE[piece.type] : 0), 0);
+      return Math.max(0, Math.min(1, 1 - nonPawnMaterial / 62));
+    }
+
+    function weightsForCurrentPhase() {
+      const phase = gamePhase();
+      return Object.fromEntries(WEIGHT_SETTINGS.map(({ key }) => [
+        key,
+        weightProfiles.start[key] + phase * (weightProfiles.end[key] - weightProfiles.start[key])
+      ]));
+    }
+
     function renderWeightControls() {
-      $("weightControls").innerHTML = WEIGHT_SETTINGS.map(({ key, label, min, max, step, value }) => `
+      const profile = weightProfiles[selectedWeightProfile];
+      $("weightControls").innerHTML = WEIGHT_SETTINGS.map(({ key, label, min, max, step }) => `
         <div class="weight-control">
-          <label for="weight-${key}">${label}<output id="value-${key}">${formatWeight({ step }, value)}</output></label>
-          <input id="weight-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}">
+          <label for="weight-${key}">${label}<output id="value-${key}">${formatWeight({ step }, profile[key])}</output></label>
+          <input id="weight-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${profile[key]}">
         </div>
       `).join("");
 
       for (const setting of WEIGHT_SETTINGS) {
         const input = $(`weight-${setting.key}`);
         input.addEventListener("input", () => {
-          weights[setting.key] = Number(input.value);
-          $(`value-${setting.key}`).textContent = formatWeight(setting, weights[setting.key]);
+          weightProfiles[selectedWeightProfile][setting.key] = Number(input.value);
+          $(`value-${setting.key}`).textContent = formatWeight(setting, weightProfiles[selectedWeightProfile][setting.key]);
         });
       }
+    }
 
-      $("weightReset").addEventListener("click", () => {
-        for (const setting of WEIGHT_SETTINGS) {
-          const value = setting.value;
-          weights[setting.key] = value;
-          $(`weight-${setting.key}`).value = value;
-          $(`value-${setting.key}`).textContent = formatWeight(setting, value);
+    function parseWeightProfile(value, name) {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new Error(`The ${name} profile must be a JSON object.`);
+      }
+
+      const settings = new Map(WEIGHT_SETTINGS.map(setting => [setting.key, setting]));
+      const unknownKeys = Object.keys(value).filter(key => !settings.has(key));
+      if (unknownKeys.length) {
+        throw new Error(`Unknown ${name} weight${unknownKeys.length > 1 ? "s" : ""}: ${unknownKeys.join(", ")}.`);
+      }
+
+      const profile = { ...DEFAULT_WEIGHTS };
+      for (const [key, rawValue] of Object.entries(value)) {
+        const setting = settings.get(key);
+        if (typeof rawValue !== "number" || !Number.isFinite(rawValue)) {
+          throw new Error(`${name}.${key} must be a number.`);
         }
-      });
+        if (rawValue < setting.min || rawValue > setting.max) {
+          throw new Error(`${name}.${key} must be between ${setting.min} and ${setting.max}.`);
+        }
+        const stepCount = Math.round((rawValue - setting.min) / setting.step);
+        profile[key] = Number((setting.min + stepCount * setting.step).toFixed(8));
+      }
+      return profile;
+    }
+
+    function applyWeightDictionary() {
+      try {
+        const parsed = JSON.parse($("weightDictionary").value);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("Paste a JSON object.");
+        }
+
+        const hasProfiles = Object.hasOwn(parsed, "start") || Object.hasOwn(parsed, "end");
+        if (hasProfiles) {
+          const extraKeys = Object.keys(parsed).filter(key => key !== "start" && key !== "end");
+          if (extraKeys.length) throw new Error(`Unexpected top-level key${extraKeys.length > 1 ? "s" : ""}: ${extraKeys.join(", ")}.`);
+          if (!Object.hasOwn(parsed, "start") || !Object.hasOwn(parsed, "end")) {
+            throw new Error("Provide both start and end profiles.");
+          }
+          const startProfile = parseWeightProfile(parsed.start, "start");
+          const endProfile = parseWeightProfile(parsed.end, "end");
+          weightProfiles.start = startProfile;
+          weightProfiles.end = endProfile;
+          $("weightImportStatus").textContent = "Applied separate opening and endgame profiles.";
+        } else {
+          const profile = parseWeightProfile(parsed, "weights");
+          weightProfiles.start = { ...profile };
+          weightProfiles.end = { ...profile };
+          $("weightImportStatus").textContent = "Applied the same weights to both profiles.";
+        }
+        renderWeightControls();
+      } catch (error) {
+        $("weightImportStatus").textContent = error instanceof Error ? error.message : String(error);
+      }
     }
 
     function copyBoard() {
@@ -646,6 +754,7 @@
         -Infinity,
         ...candidates.filter(other => other !== candidate).map(other => other.winChance)
       );
+      const weights = weightsForCurrentPhase();
       let bestCandidate = null;
       let bestScore = -Infinity;
 
@@ -725,6 +834,9 @@
       const last = history[history.length - 1];
       const targets = selected ? game.moves({ square: selected, verbose: true }) : [];
       $("board").innerHTML = "";
+      const phase = gamePhase();
+      const phaseName = phase < 0.33 ? "Opening" : phase < 0.67 ? "Middlegame" : "Endgame";
+      $("currentGamePhase").textContent = `Current phase: ${phaseName} · ${Math.round(phase * 100)}%`;
       const topColor = flipped ? "w" : "b";
       const bottomColor = flipped ? "b" : "w";
       $("topPlayer").textContent = `${topColor === "w" ? "White" : "Black"} · ${humanColor === topColor ? "You" : "Bot"}`;
@@ -847,6 +959,17 @@
     }
 
     renderWeightControls();
+    $("weightProfile").addEventListener("change", () => {
+      selectedWeightProfile = $("weightProfile").value;
+      renderWeightControls();
+    });
+    $("weightReset").onclick = () => {
+      weightProfiles.start = { ...DEFAULT_WEIGHTS };
+      weightProfiles.end = { ...DEFAULT_WEIGHTS };
+      renderWeightControls();
+      $("weightImportStatus").textContent = "Both profiles reset to defaults.";
+    };
+    $("applyWeightDictionary").onclick = applyWeightDictionary;
     $("reset").onclick = newGame;
     $("playWhite").onclick = () => startGameAs("w");
     $("playBlack").onclick = () => startGameAs("b");
