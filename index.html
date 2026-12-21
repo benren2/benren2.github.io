@@ -52,9 +52,10 @@
     .rarity {
         display: inline-flex; align-items: center; gap: 10px;
         background: var(--card); border: 1px solid var(--line);
-        border-radius: 999px; padding: 6px 8px 6px 14px; font-size: 13px; backdrop-filter: blur(8px);
+        border-radius: 999px; padding: 6px 14px 6px 8px; font-size: 13px; backdrop-filter: blur(8px);
     }
     .rarity .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rarity); box-shadow: 0 0 10px var(--rarity); }
+    .rarity .label { display: inline-block; min-width: 18ch; text-align: left; }
     .rarity button {
         font: inherit; font-size: 12px; cursor: pointer; color: var(--fg);
         background: transparent; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px;
@@ -64,6 +65,7 @@
     /* ---------- Pages ---------- */
     .page { display: none; margin-top: 36px; animation: fade .35s ease; }
     .page.show { display: block; }
+    #more { text-align: center; }
     @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
     h2 { font-size: 28px; margin: 0 0 12px; letter-spacing: -.5px; }
     h3 { margin: 0 0 8px; }
@@ -117,9 +119,9 @@
     <div id="more" class="page">
         <h2>More</h2>
         <div class="rarity">
-            <span class="dot"></span>
-            <span><b id="rName">Common</b> <span id="rOdds"></span></span>
             <button onclick="roll()">Reroll</button>
+            <span class="dot"></span>
+            <span class="label"><b id="rName">Common</b> <span id="rOdds"></span></span>
         </div>
     </div>
 
