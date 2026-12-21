@@ -53,9 +53,9 @@ def feature_select(board, move_san, infos):
                 after the played move.
 
             forcedness (float):
-                Difference between the accuracy scores of the
-                engine's best and second-best moves. Larger values
-                indicate a more forced best move.
+                This move's win-chance evaluation minus the strongest
+                alternative. Positive values indicate a uniquely better
+                move; negative values mean another move evaluates better.
 
             sacrifice (bool):
                 Whether the move appears to sacrifice a valuable
@@ -97,8 +97,12 @@ def feature_select(board, move_san, infos):
     features['king_pressure'] = sum(len(after.attackers(us, s)) - len(board.attackers(us, s)) for s in zone)
     features['opp_replies'] = after.legal_moves.count()
 
-    wins = [centipawn_to_acc(i['score'].pov(us).score(mate_score=10000)) for i in infos[:2]]
-    features['forcedness'] = wins[0] - wins[1] if len(wins) > 1 else 1.0
+    win = centipawn_to_acc(move_eval)
+    others = [
+        centipawn_to_acc(i["score"].pov(us).score(mate_score=10000))
+        for i in infos if i["pv"][0] != move
+    ]
+    features["forcedness"] = win - max(others) if others else 1.0
 
     v = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 100}
     piece = v[board.piece_type_at(move.from_square)]
@@ -108,9 +112,6 @@ def feature_select(board, move_san, infos):
     cheapest = min((v[after.piece_type_at(m.from_square)] for m in recaptures), default=None)
     hanging = cheapest is not None and (cheapest < piece or not after.is_attacked_by(us, move.to_square))
     sacrifice = piece >= 3 and gained < piece and hanging
-
-    win = centipawn_to_acc(move_eval)
-    others = [centipawn_to_acc(i["score"].pov(us).score(mate_score=10000)) for i in infos if i["pv"][0] != move]
 
     features["sacrifice"] = sacrifice
     features["brilliant"] = bool(sacrifice and features["acc"] <= 0.02 and win >= 0.5 and others and max(others) < 0.95)
@@ -168,37 +169,43 @@ def score_move(weights, board, move_san, infos):
 
         A value of 1 therefore represents perfect accuracy.
 
-    4. piece_pawn (float):
+    4. forcedness (float):
+        Controls the importance of a move's evaluation margin over
+        its strongest alternative. Positive values favor moves that
+        are clearly better than the alternatives; negative values
+        favor alternatives over a uniquely best move.
+
+    5. piece_pawn (float):
         Controls the importance of moving pawns.
 
-    5. piece_knight (float):
+    6. piece_knight (float):
         Controls the importance of moving knights.
 
-    6. piece_bishop (float):
+    7. piece_bishop (float):
         Controls the importance of moving bishops.
 
-    7. piece_rook (float):
+    8. piece_rook (float):
         Controls the importance of moving rooks.
 
-    8. piece_queen (float):
+    9. piece_queen (float):
         Controls the importance of moving queens.
 
-    9. piece_king (float):
+    10. piece_king (float):
         Controls the importance of moving kings.
 
-    10. king_pressure (float):
+    11. king_pressure (float):
         Controls the importance of moves that increase pressure
         around the opponent's king.
 
-    11. opponent_replies (float):
+    12. opponent_replies (float):
         Controls the importance of restricting the opponent's
         available legal moves.
 
-    12. sacrifice (float):
+    13. sacrifice (float):
         Controls the importance of sacrificing material.
         Higher values encourage moves identified as sacrifices.
 
-    13. brilliant (float):
+    14. brilliant (float):
         Controls the importance of moves classified as brilliant.
         Higher values encourage moves satisfying the brilliant-move
         heuristic.
@@ -211,7 +218,9 @@ def score_move(weights, board, move_san, infos):
         - Zero means the feature has no influence.
         - Start and end weights can differ to produce different
           playing styles in different game phases.
-        - Do not add additional features or dictionary keys.
+        - Both phase dictionaries must use the same feature keys.
+        - The forcedness key is optional for older weight dictionaries;
+          if omitted, it contributes zero to the move score.
 
     Return:
         dict: A dictionary containing "start" and "end" weight
@@ -227,6 +236,7 @@ def score_move(weights, board, move_san, infos):
     accuracy = max(0.0, min(1.0, accuracy))
 
     score = w["accuracy"] * (1 - abs(accuracy - w["desired_accuracy"]))
+    score += w.get("forcedness", 0.0) * features["forcedness"]
     score += w[f"piece_{chess.piece_name(features['piece'])}"]
     score += w["king_pressure"] * features["king_pressure"] / 10
     score += w["opponent_replies"] * (1 - min(features["opp_replies"], 30) / 30)
