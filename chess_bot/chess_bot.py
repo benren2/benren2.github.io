@@ -1,0 +1,242 @@
+import math
+import random
+import chess
+import chess.engine
+
+engine = chess.engine.SimpleEngine.popen_uci(
+    "/usr/games/stockfish"
+)
+
+def centipawn_to_acc(cp):
+    return 1 / (1 + math.exp(-0.00368208 * cp))
+
+def feature_select(board, move_san, infos):
+    """
+    Extracts chess move features using Stockfish engine analysis and
+    board-state information.
+
+    Parameters:
+        board (chess.Board):
+            The current chess position before the move is played.
+
+        move_san (str):
+            The move being evaluated, expressed in Standard Algebraic
+            Notation (SAN).
+
+        depth (int, optional):
+            Stockfish search depth used to evaluate the position.
+            Defaults to 15.
+
+    Returns:
+        dict: A dictionary containing the following features:
+
+            acc (float):
+                Accuracy loss of the played move compared to the
+                engine's best move. Lower values indicate better moves.
+
+            piece (int):
+                Piece type of the moved piece, using python-chess
+                piece type constants.
+
+            capture (bool):
+                Whether the move captures an opponent's piece.
+
+            check (bool):
+                Whether the move gives check.
+
+            king_pressure (int):
+                Change in the number of attacks by the moving side
+                on squares in the opponent king's surrounding zone.
+
+            opp_replies (int):
+                Number of legal moves available to the opponent
+                after the played move.
+
+            forcedness (float):
+                Difference between the accuracy scores of the
+                engine's best and second-best moves. Larger values
+                indicate a more forced best move.
+
+            sacrifice (bool):
+                Whether the move appears to sacrifice a valuable
+                piece for less immediate material.
+
+            brilliant (bool):
+                Whether the move satisfies the heuristic criteria
+                for a brilliant sacrifice, based on material loss,
+                resulting win probability, and alternative moves.
+
+            phase (float):
+                Normalized remaining non-pawn material, ranging
+                approximately from 0 (opening) to 1 (endgame).
+
+    Notes:
+        - Engine evaluations are converted using centipawn_to_acc().
+        - Mate scores are represented using a value of 10000.
+        - The function analyzes all legal moves to compare the
+          played move against the engine's alternatives.
+    """
+
+    move = board.parse_san(move_san)
+    best_eval = infos[0]['score'].pov(board.turn).score(mate_score=10000)
+
+    info = next(i for i in infos if i["pv"][0] == move)
+    move_eval = info['score'].pov(board.turn).score(mate_score=10000)
+
+    features = {}
+    features['acc'] = max(0, centipawn_to_acc(best_eval) - centipawn_to_acc(move_eval))
+    features['piece'] = board.piece_type_at(move.from_square)
+    features['capture'] = board.is_capture(move)
+    features['check'] = board.gives_check(move)
+
+    us = board.turn
+    after = board.copy()
+    after.push(move)
+    ek = after.king(not us)
+    zone = after.attacks(ek) | chess.SquareSet([ek])
+    features['king_pressure'] = sum(len(after.attackers(us, s)) - len(board.attackers(us, s)) for s in zone)
+    features['opp_replies'] = after.legal_moves.count()
+
+    wins = [centipawn_to_acc(i['score'].pov(us).score(mate_score=10000)) for i in infos[:2]]
+    features['forcedness'] = wins[0] - wins[1] if len(wins) > 1 else 1.0
+
+    v = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 100}
+    piece = v[board.piece_type_at(move.from_square)]
+    gained = 1 if board.is_en_passant(move) else v.get(board.piece_type_at(move.to_square), 0)
+
+    recaptures = [m for m in after.legal_moves if m.to_square == move.to_square and after.is_capture(m)]
+    cheapest = min((v[after.piece_type_at(m.from_square)] for m in recaptures), default=None)
+    hanging = cheapest is not None and (cheapest < piece or not after.is_attacked_by(us, move.to_square))
+    sacrifice = piece >= 3 and gained < piece and hanging
+
+    win = centipawn_to_acc(move_eval)
+    others = [centipawn_to_acc(i["score"].pov(us).score(mate_score=10000)) for i in infos if i["pv"][0] != move]
+
+    features["sacrifice"] = sacrifice
+    features["brilliant"] = bool(sacrifice and features["acc"] <= 0.02 and win >= 0.5 and others and max(others) < 0.95)
+
+    val = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
+    features['phase'] = 1 - (sum(val.get(p.piece_type, 0) for p in board.piece_map().values()) / 62)
+    features['phase'] = max(0, min(1, features['phase']))
+
+    return features
+
+def score_move(weights, board, move_san, infos):
+    """
+    Generate a customizable chess move evaluation configuration.
+
+    Return a dictionary with exactly two top-level keys:
+
+        {
+            "start": {...},
+            "end": {...}
+        }
+
+    Each contains a dictionary of feature weights for evaluating chess
+    moves. The "start" weights apply at phase 0 (opening), while the
+    "end" weights apply at phase 1 (endgame).
+
+    Weights are linearly interpolated based on the current game phase:
+
+        weight = start_weight + phase * (end_weight - start_weight)
+
+    Phase is a float between 0 and 1, where:
+        0.0 = opening
+        1.0 = endgame
+
+    Both dictionaries must contain the same keys.
+
+    Available weights:
+
+    1. accuracy (float):
+        Controls how strongly engine accuracy affects move selection.
+        Higher values favor moves with better engine evaluations.
+
+    2. accuracy_variation (float):
+        Controls random noise added to move accuracy evaluations.
+        Used to make the engine weaker or less predictable.
+        Higher values produce more variation.
+
+    3. desired_accuracy (float):
+        Controls the engine's preferred accuracy level.
+        Values encourage moves with accuracy closer to the
+        specified target.
+
+        The accuracy preference is calculated as:
+
+            1 - abs(move_accuracy - desired_accuracy)
+
+        A value of 1 therefore represents perfect accuracy.
+
+    4. piece_pawn (float):
+        Controls the importance of moving pawns.
+
+    5. piece_knight (float):
+        Controls the importance of moving knights.
+
+    6. piece_bishop (float):
+        Controls the importance of moving bishops.
+
+    7. piece_rook (float):
+        Controls the importance of moving rooks.
+
+    8. piece_queen (float):
+        Controls the importance of moving queens.
+
+    9. piece_king (float):
+        Controls the importance of moving kings.
+
+    10. king_pressure (float):
+        Controls the importance of moves that increase pressure
+        around the opponent's king.
+
+    11. opponent_replies (float):
+        Controls the importance of restricting the opponent's
+        available legal moves.
+
+    12. sacrifice (float):
+        Controls the importance of sacrificing material.
+        Higher values encourage moves identified as sacrifices.
+
+    13. brilliant (float):
+        Controls the importance of moves classified as brilliant.
+        Higher values encourage moves satisfying the brilliant-move
+        heuristic.
+
+    Weight guidelines:
+        - All weights must be numeric.
+        - Weights can be positive, zero, or negative.
+        - Positive weights encourage a feature.
+        - Negative weights discourage a feature.
+        - Zero means the feature has no influence.
+        - Start and end weights can differ to produce different
+          playing styles in different game phases.
+        - Do not add additional features or dictionary keys.
+
+    Return:
+        dict: A dictionary containing "start" and "end" weight
+              dictionaries with identical feature keys.
+    """
+
+    features = feature_select(board, move_san, infos)
+
+    p = features["phase"]
+    w = {k: weights["start"][k] + p * (weights["end"][k] - weights["start"][k]) for k in weights["start"]}
+
+    accuracy = 1 - features["acc"] + random.gauss(0, abs(w["accuracy_variation"]))
+    accuracy = max(0.0, min(1.0, accuracy))
+
+    score = w["accuracy"] * (1 - abs(accuracy - w["desired_accuracy"]))
+    score += w[f"piece_{chess.piece_name(features['piece'])}"]
+    score += w["king_pressure"] * features["king_pressure"] / 10
+    score += w["opponent_replies"] * (1 - min(features["opp_replies"], 30) / 30)
+    score += w["sacrifice"] * features["sacrifice"]
+    score += w["brilliant"] * features["brilliant"]
+
+    return score
+
+def best_move(weights, board, depth=10):
+    if board.is_game_over():
+        return None
+    infos = engine.analyse(board, chess.engine.Limit(depth=depth), multipv=board.legal_moves.count())
+    return max(board.legal_moves, key=lambda m: score_move(weights, board, board.san(m), infos))
