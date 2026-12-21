@@ -208,6 +208,7 @@
       font-weight: 700;
     }
     .bot-settings > p { margin-bottom: 12px; }
+    .weight-reset { width: 100%; margin-top: 12px; }
     .weight-control { margin-top: 11px; }
     .weight-control label {
       display: flex;
@@ -234,7 +235,7 @@
       padding: 7px 0;
       font-size: 16px;
     }
-    nav.row #flip { flex: 1.7; }
+    nav.row button { font-size: 13px; }
     #moveCount { text-align: right; }
     @media (max-width: 770px) {
       main { padding: 0 12px 24px; }
@@ -267,14 +268,15 @@
     <article>
       <section class="boardarea" aria-label="Chess game">
         <div class="bar">
-          <span class="player-name"><i class="disc white"></i><span id="whitePlayer">White · You</span></span>
+          <span class="player-name"><i id="topDisc" class="disc"></i><span id="topPlayer"></span></span>
         </div>
         <div id="board" aria-label="Chessboard"></div>
         <div class="bar">
-          <span class="player-name"><i class="disc"></i><span id="blackPlayer">Black · Bot</span></span>
+          <span class="player-name"><i id="bottomDisc" class="disc white"></i><span id="bottomPlayer"></span></span>
         </div>
         <nav class="row" aria-label="Board controls">
-          <button id="flip">Flip board</button>
+          <button id="playWhite" type="button">Play as White</button>
+          <button id="playBlack" type="button">Play as Black</button>
         </nav>
       </section>
 
@@ -286,6 +288,7 @@
           <summary>Bot weights</summary>
           <p class="sub">Tune what the bot values. Changes apply on its next move.</p>
           <div id="weightControls"></div>
+          <button id="weightReset" class="weight-reset" type="button">Reset to defaults</button>
         </details>
 
         <div class="card">
@@ -313,7 +316,7 @@
     const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
     const WEIGHT_SETTINGS = [
       { key: "accuracy", label: "Move accuracy", min: 0, max: 5, step: 0.1, value: 2 },
-      { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.2, step: 0.01, value: 0.025 },
+      { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.2, step: 0.005, value: 0.025 },
       { key: "desired_accuracy", label: "Target accuracy", min: 0.5, max: 1, step: 0.01, value: 0.96 },
       { key: "piece_pawn", label: "Pawn preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "piece_knight", label: "Knight preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -321,8 +324,8 @@
       { key: "piece_rook", label: "Rook preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "piece_queen", label: "Queen preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "piece_king", label: "King preference", min: -2, max: 2, step: 0.1, value: 0 },
-      { key: "king_pressure", label: "King pressure", min: -2, max: 2, step: 0.1, value: 0.25 },
-      { key: "opponent_replies", label: "Limit opponent replies", min: -2, max: 2, step: 0.1, value: 0.15 },
+      { key: "king_pressure", label: "King pressure", min: -2, max: 2, step: 0.05, value: 0.25 },
+      { key: "opponent_replies", label: "Limit opponent replies", min: -2, max: 2, step: 0.05, value: 0.15 },
       { key: "sacrifice", label: "Sacrifice preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "brilliant", label: "Brilliant moves", min: -2, max: 2, step: 0.1, value: 0.1 }
     ];
@@ -341,10 +344,15 @@
     let activeAnalysis = null;
     let botError = null;
 
+    function formatWeight(setting, value) {
+      const precision = Math.max(2, (String(setting.step).split(".")[1] || "").length);
+      return Number(value).toFixed(precision);
+    }
+
     function renderWeightControls() {
       $("weightControls").innerHTML = WEIGHT_SETTINGS.map(({ key, label, min, max, step, value }) => `
         <div class="weight-control">
-          <label for="weight-${key}">${label}<output id="value-${key}">${value.toFixed(2)}</output></label>
+          <label for="weight-${key}">${label}<output id="value-${key}">${formatWeight({ step }, value)}</output></label>
           <input id="weight-${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}">
         </div>
       `).join("");
@@ -353,9 +361,18 @@
         const input = $(`weight-${setting.key}`);
         input.addEventListener("input", () => {
           weights[setting.key] = Number(input.value);
-          $(`value-${setting.key}`).textContent = weights[setting.key].toFixed(2);
+          $(`value-${setting.key}`).textContent = formatWeight(setting, weights[setting.key]);
         });
       }
+
+      $("weightReset").addEventListener("click", () => {
+        for (const setting of WEIGHT_SETTINGS) {
+          const value = setting.value;
+          weights[setting.key] = value;
+          $(`weight-${setting.key}`).value = value;
+          $(`value-${setting.key}`).textContent = formatWeight(setting, value);
+        }
+      });
     }
 
     function copyBoard() {
@@ -681,9 +698,12 @@
       const last = history[history.length - 1];
       const targets = selected ? game.moves({ square: selected, verbose: true }) : [];
       $("board").innerHTML = "";
-      $("whitePlayer").textContent = `White · ${humanColor === "w" ? "You" : "Bot"}`;
-      $("blackPlayer").textContent = `Black · ${humanColor === "b" ? "You" : "Bot"}`;
-      $("flip").disabled = history.length > 0 || botThinking;
+      const topColor = flipped ? "w" : "b";
+      const bottomColor = flipped ? "b" : "w";
+      $("topPlayer").textContent = `${topColor === "w" ? "White" : "Black"} · ${humanColor === topColor ? "You" : "Bot"}`;
+      $("bottomPlayer").textContent = `${bottomColor === "w" ? "White" : "Black"} · ${humanColor === bottomColor ? "You" : "Bot"}`;
+      $("topDisc").className = `disc${topColor === "w" ? " white" : ""}`;
+      $("bottomDisc").className = `disc${bottomColor === "w" ? " white" : ""}`;
       $("undo").disabled = history.length === 0 || botThinking;
       $("reset").disabled = botThinking;
 
@@ -778,11 +798,12 @@
       scheduleBotTurn();
     }
 
-    function flipBoard() {
-      if (game.history().length || botThinking) return;
+    function startGameAs(color) {
       cancelBotTurn();
-      flipped = !flipped;
-      humanColor = flipped ? "b" : "w";
+      botError = null;
+      game.reset();
+      humanColor = color;
+      flipped = color === "b";
       selected = null;
       draw();
       scheduleBotTurn();
@@ -800,7 +821,8 @@
 
     renderWeightControls();
     $("reset").onclick = newGame;
-    $("flip").onclick = flipBoard;
+    $("playWhite").onclick = () => startGameAs("w");
+    $("playBlack").onclick = () => startGameAs("b");
     $("undo").onclick = undoTurn;
 
     draw();
