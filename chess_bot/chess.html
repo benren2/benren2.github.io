@@ -116,10 +116,14 @@
     }
     .piece {
       display: block;
-      font-size: 1.5em;
-      line-height: 1;
-      -webkit-text-stroke: 1.4px #c39a4a;
-      paint-order: stroke fill;
+      width: 1.5em;
+      height: 1.5em;
+      overflow: visible;
+      fill: currentColor;
+      stroke: #c39a4a;
+      stroke-width: 1.7;
+      stroke-linecap: round;
+      stroke-linejoin: round;
       filter: drop-shadow(0 2px 1px #17272370);
     }
     .piece.white-piece { color: #fffdf4; }
@@ -148,7 +152,7 @@
       padding: 4px;
       background: #f5e6c9;
     }
-    .promotion-options .piece { font-size: 40px; }
+    .promotion-options .piece { width: 40px; height: 40px; }
     #cancelPromotion { width: 100%; }
     .sq.dark { background: #618c7e; color: #fff; }
     .sq.last { background: #f3d375; }
@@ -226,7 +230,23 @@
       display: grid;
       grid-template-columns: 36px 1fr 1fr;
     }
-    .moves span { color: #6f7a74; }
+    .moves div > span:first-child { color: #6f7a74; }
+    .move-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .brilliant-badge {
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: #fff0bf;
+      color: #76520a;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: .3px;
+      line-height: 1.5;
+    }
     .sub { color: #536b62; font-size: 13px; }
     .bot-settings summary {
       cursor: pointer;
@@ -388,7 +408,15 @@
   <script>
     const $ = id => document.getElementById(id);
     const game = new Chess();
-    const GLYPH = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
+    const PIECE_SHAPES = {
+      p: '<circle cx="32" cy="12" r="7"/><path d="M25 23c1.5-3.2 4-5 7-5s5.5 1.8 7 5l1 8c2.8 2.4 4.5 5.4 5 9H19c.5-3.6 2.2-6.6 5-9z"/><path d="M22 43h20l3 5H19zM16 51h32v6H16z"/>',
+      n: '<path d="M16 52h34v5H16zM20 52c0-6 2.4-11 7-15-5.2-3-8-7-8-12 0-8 6.4-14 16-15l11 8c5 3.6 7.2 9.2 5.5 15.5l-3 8.5 2.5 10H20z"/><path d="M25 19l2 8 7 2-3-8z" fill="none"/>',
+      b: '<circle cx="32" cy="10" r="5.5"/><path d="M29 16c-1 6-9 11-9 19 0 4 2 7 5 9l-3 5h20l-3-5c3-2 5-5 5-9 0-8-8-13-9-19z"/><path d="M28 21l8 12" fill="none"/><path d="M19 50h26l3 6H16z"/>',
+      r: '<path d="M18 9h8v8h5v-6h4v6h5V9h8v15l-4 4v13l5 9v6H15v-6l5-9V28l-2-4z"/><path d="M24 31h16M23 45h18" fill="none"/>',
+      q: '<circle cx="17" cy="15" r="3"/><circle cx="32" cy="10" r="3"/><circle cx="47" cy="15" r="3"/><path d="M17 19l7 9 8-14 8 14 7-9-3 23H20z"/><path d="M20 43h24l3 6H17zM15 51h34v6H15z"/>',
+      k: '<path d="M29 6h6v6h6v5h-6v8c6 3.5 10 8.5 10 14 0 3-1.2 5.5-3.5 7.5l4.5 5V57H18v-5.5l4.5-5C20.2 44.5 19 42 19 39c0-5.5 4-10.5 10-14v-8h-6v-5h6z"/><path d="M22 43h20M16 52h32v5H16z" fill="none"/>'
+    };
+    const PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
     const FILES = "abcdefgh";
     const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
     const WEIGHT_SETTINGS = [
@@ -431,6 +459,17 @@
     let activeAnalysis = null;
     let botError = null;
     let pendingPromotion = null;
+    const brilliantPlies = new Set();
+
+    function createPieceIcon(type, color) {
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("class", `piece ${color === "w" ? "white-piece" : "black-piece"}`);
+      svg.setAttribute("viewBox", "0 0 64 64");
+      svg.setAttribute("aria-hidden", "true");
+      svg.setAttribute("focusable", "false");
+      svg.innerHTML = PIECE_SHAPES[type];
+      return svg;
+    }
 
     function formatWeight(setting, value) {
       const precision = Math.max(2, (String(setting.step).split(".")[1] || "").length);
@@ -795,6 +834,7 @@
       );
       const weights = weightsForCurrentPhase();
       let bestCandidate = null;
+      let bestCandidateIsBrilliant = false;
       let bestScore = -Infinity;
 
       for (const candidate of candidates) {
@@ -810,8 +850,9 @@
         const forcedness = candidates.length > 1
           ? candidate.winChance - runnerUp(candidate)
           : 1;
+        const isBest = candidate.winChance === bestWin;
         const brilliant = candidate.sacrifice &&
-          accuracyLoss <= 0.01 &&
+          isBest &&
           candidate.winChance >= 0.55 &&
           forcedness >= 0.03;
         const pieceName = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[candidate.piece];
@@ -830,9 +871,10 @@
         if (score > bestScore) {
           bestScore = score;
           bestCandidate = candidate.move;
+          bestCandidateIsBrilliant = brilliant;
         }
       }
-      return bestCandidate;
+      return { move: bestCandidate, brilliant: bestCandidateIsBrilliant };
     }
 
     function cancelBotTurn() {
@@ -863,9 +905,16 @@
 
     async function makeBotMove(generation) {
       try {
-        const move = await chooseBotMove(generation);
+        const choice = await chooseBotMove(generation);
         if (generation !== botGeneration) return;
-        if (move) game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" });
+        if (choice && choice.move) {
+          const move = game.move({
+            from: choice.move.from,
+            to: choice.move.to,
+            promotion: choice.move.promotion || "q"
+          });
+          if (move && choice.brilliant) brilliantPlies.add(game.history().length);
+        }
         botThinking = false;
         draw();
       } catch (error) {
@@ -902,7 +951,9 @@
         const piece = game.get(name);
         const sq = document.createElement("button");
         sq.className = "sq";
-        sq.setAttribute("aria-label", name);
+        sq.setAttribute("aria-label", piece
+          ? `${name}, ${piece.color === "w" ? "white" : "black"} ${PIECE_NAME[piece.type]}`
+          : name);
 
         if ((file + rank) % 2) sq.classList.add("dark");
         if (last && (last.from === name || last.to === name)) sq.classList.add("last");
@@ -910,10 +961,7 @@
         if (targets.some(move => move.to === name)) sq.classList.add("mark");
 
         if (piece) {
-          const glyph = document.createElement("span");
-          glyph.className = `piece ${piece.color === "w" ? "white-piece" : "black-piece"}`;
-          glyph.textContent = GLYPH[piece.type];
-          sq.appendChild(glyph);
+          sq.appendChild(createPieceIcon(piece.type, piece.color));
           if (targets.some(move => move.to === name)) sq.classList.add("take");
         }
 
@@ -953,8 +1001,14 @@
 
       const plainHistory = game.history();
       let moveRows = "";
+      const renderMove = (san, ply) => {
+        const badge = brilliantPlies.has(ply)
+          ? '<span class="brilliant-badge" title="Brilliant move">BRILLIANT</span>'
+          : "";
+        return `<span class="move-item"><b>${san || ""}</b>${badge}</span>`;
+      };
       for (let i = 0; i < plainHistory.length; i += 2) {
-        moveRows += `<div><span>${i / 2 + 1}.</span><b>${plainHistory[i]}</b><b>${plainHistory[i + 1] || ""}</b></div>`;
+        moveRows += `<div><span>${i / 2 + 1}.</span>${renderMove(plainHistory[i], i + 1)}${renderMove(plainHistory[i + 1], i + 2)}</div>`;
       }
       $("moves").innerHTML = moveRows || "No moves yet.";
       $("moveCount").textContent = String(plainHistory.length);
@@ -966,11 +1020,8 @@
         const legalMoves = game.moves({ square: selected, verbose: true }).filter(move => move.to === name);
         if (legalMoves.some(move => move.promotion)) {
           pendingPromotion = { from: selected, to: name };
-          const colorClass = game.turn() === "w" ? "white-piece" : "black-piece";
           for (const button of document.querySelectorAll("[data-promotion]")) {
-            const icon = document.createElement("span");
-            icon.className = `piece ${colorClass}`;
-            icon.textContent = GLYPH[button.dataset.promotion];
+            const icon = createPieceIcon(button.dataset.promotion, game.turn());
             button.replaceChildren(icon);
           }
           $("promotionDialog").showModal();
@@ -1003,6 +1054,7 @@
       cancelBotTurn();
       botError = null;
       game.reset();
+      brilliantPlies.clear();
       selected = null;
       draw();
       scheduleBotTurn();
@@ -1012,6 +1064,7 @@
       cancelBotTurn();
       botError = null;
       game.reset();
+      brilliantPlies.clear();
       humanColor = color;
       flipped = color === "b";
       selected = null;
@@ -1024,6 +1077,10 @@
       cancelBotTurn();
       game.undo();
       if (game.turn() !== humanColor && game.history().length) game.undo();
+      const remainingPlies = game.history().length;
+      for (const ply of brilliantPlies) {
+        if (ply > remainingPlies) brilliantPlies.delete(ply);
+      }
       selected = null;
       draw();
       scheduleBotTurn();

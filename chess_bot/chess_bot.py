@@ -103,6 +103,7 @@ def feature_select(board, move_san, infos):
         for i in infos if i["pv"][0] != move
     ]
     features["forcedness"] = win - max(others) if others else 1.0
+    is_best = win >= max(others, default=win)
 
     v = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 100}
     piece = v[board.piece_type_at(move.from_square)]
@@ -114,7 +115,9 @@ def feature_select(board, move_san, infos):
     sacrifice = piece >= 3 and gained < piece and hanging
 
     features["sacrifice"] = sacrifice
-    features["brilliant"] = bool(sacrifice and features["acc"] <= 0.02 and win >= 0.5 and others and max(others) < 0.95)
+    features["brilliant"] = bool(
+        sacrifice and is_best and win >= 0.55 and features["forcedness"] >= 0.03
+    )
 
     val = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
     features['phase'] = 1 - (sum(val.get(p.piece_type, 0) for p in board.piece_map().values()) / 62)
