@@ -303,6 +303,7 @@
     .weight-prompt { margin-top: 12px; }
     .weight-prompt summary { cursor: pointer; font-weight: 650; }
     .weight-prompt > p { margin: 8px 0; }
+    .weight-prompt textarea { min-height: 84px; }
     .weight-prompt pre {
       overflow-wrap: anywhere;
       white-space: pre-wrap;
@@ -407,11 +408,16 @@
           <button id="applyWeightDictionary" type="button">Apply dictionary</button>
           <p id="weightImportStatus" class="sub" aria-live="polite"></p>
           <details class="weight-prompt">
-            <summary>Instructions and prompt for an AI</summary>
-            <p class="sub">Ask an AI to suggest profiles, then copy its JSON response into the box above. This prompt requests a balanced style and both game phases.</p>
-            <pre id="weightPromptText">Suggest balanced, strategically sound opening and endgame weight profiles for my chess bot. Use only these keys: accuracy (10 to 20), accuracy_variation (0 to 0.05), desired_accuracy (0.85 to 1), forcedness, capture, check, center_control, castling, piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, piece_king, king_pressure, opponent_replies, sacrifice (-2 to 2), and brilliant (-2 to 5). All keys except accuracy, accuracy_variation, desired_accuracy, and brilliant must be between -2 and 2. Return one valid JSON object with exactly two keys, "start" and "end". Each profile must contain a numeric value for every listed weight. Do not include markdown or extra text.</pre>
-            <button id="copyWeightPrompt" type="button">Copy prompt</button>
+            <summary>Prompts for an AI</summary>
+            <p class="sub">Send the first prompt, then describe what you want the bot to do in the second prompt. Paste the AI's JSON response into the dictionary box above.</p>
+            <label for="weightPromptText"><strong>1. Copy and send this first</strong></label>
+            <pre id="weightPromptText">Help me configure weights for my chess bot. Do not generate weights yet; wait for my next message describing how I want the bot to play. After that, return one valid JSON object with exactly two keys, "start" and "end". Each profile must contain every key below with a numeric value. Use only these keys: accuracy (10 to 20), accuracy_variation (0 to 0.05), desired_accuracy (0.85 to 1), forcedness, capture, check, center_control, castling, piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, piece_king, king_pressure, opponent_replies, sacrifice, and brilliant. Set brilliant between -2 and 5; set accuracy, accuracy_variation, and desired_accuracy within their stated ranges; set all other weights between -2 and 2. Do not include markdown or extra text.</pre>
+            <button id="copyWeightPrompt" type="button">Copy first prompt</button>
             <p id="weightPromptStatus" class="sub" aria-live="polite"></p>
+            <label for="weightPreferencePrompt"><strong>2. Describe what you want</strong></label>
+            <textarea id="weightPreferencePrompt" rows="3" aria-label="Describe how you want the bot to play" placeholder="Example: Play aggressively and look for attacks, but avoid unsound sacrifices."></textarea>
+            <button id="copyPreferencePrompt" type="button">Copy second prompt</button>
+            <p id="weightPreferenceStatus" class="sub" aria-live="polite"></p>
           </details>
         </details>
 
@@ -1214,9 +1220,22 @@
     $("copyWeightPrompt").onclick = async () => {
       try {
         await navigator.clipboard.writeText($("weightPromptText").textContent);
-        $("weightPromptStatus").textContent = "Prompt copied.";
+        $("weightPromptStatus").textContent = "First prompt copied.";
       } catch (error) {
-        $("weightPromptStatus").textContent = `Couldn't copy prompt: ${error instanceof Error ? error.message : String(error)}`;
+        $("weightPromptStatus").textContent = `Couldn't copy first prompt: ${error instanceof Error ? error.message : String(error)}`;
+      }
+    };
+    $("copyPreferencePrompt").onclick = async () => {
+      const preference = $("weightPreferencePrompt").value.trim();
+      if (!preference) {
+        $("weightPreferenceStatus").textContent = "Describe what you want the bot to do first.";
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(`What I want the bot to do: ${preference}`);
+        $("weightPreferenceStatus").textContent = "Second prompt copied.";
+      } catch (error) {
+        $("weightPreferenceStatus").textContent = `Couldn't copy second prompt: ${error instanceof Error ? error.message : String(error)}`;
       }
     };
     $("reset").onclick = newGame;
