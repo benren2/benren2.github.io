@@ -411,7 +411,7 @@
             <summary>Prompts for an AI</summary>
             <p class="sub">Send the first prompt, then describe what you want the bot to do in the second prompt. Paste the AI's JSON response into the dictionary box above.</p>
             <label for="weightPromptText"><strong>1. Copy and send this first</strong></label>
-            <pre id="weightPromptText">Help me configure weights for my chess bot. Do not generate weights yet; wait for my next message describing how I want the bot to play. After that, return one valid JSON object with exactly two keys, "start" and "end". Each profile must contain every key below with a numeric value. Use only these keys: accuracy (10 to 20), accuracy_variation (0 to 0.05), desired_accuracy (0.85 to 1), forcedness, capture, check, center_control, castling, piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, piece_king, king_pressure, opponent_replies, sacrifice, and brilliant. Set brilliant between -2 and 5; set accuracy, accuracy_variation, and desired_accuracy within their stated ranges; set all other weights between -2 and 2. Do not include markdown or extra text.</pre>
+            <pre id="weightPromptText">Help me configure weights for my chess bot. Do not generate weights yet; wait for my next message describing how I want the bot to play. After that, return one valid JSON object with exactly two keys, "start" and "end". Each profile must contain every key below with a numeric value. Use only these keys: accuracy (10 to 20), accuracy_variation (0 to 0.05), desired_accuracy (0.85 to 1), forcedness, capture, check, aggressiveness, move_left, move_right, center_control, castling, piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, piece_king, king_pressure, opponent_replies, sacrifice, and brilliant. Set brilliant between -2 and 5; set accuracy, accuracy_variation, and desired_accuracy within their stated ranges; set all other weights between -2 and 2. Do not include markdown or extra text.</pre>
             <button id="copyWeightPrompt" type="button">Copy first prompt</button>
             <p id="weightPromptStatus" class="sub" aria-live="polite"></p>
             <label for="weightPreferencePrompt"><strong>2. Describe what you want</strong></label>
@@ -423,7 +423,9 @@
 
         <details class="card bot-settings">
           <summary>Bot weights</summary>
-          <p class="sub">Opening and endgame profiles blend as material is exchanged. In Both, each slider shows the rounded midpoint when profiles differ; changing it sets that weight in both profiles. Changes apply on the bot's next move; brilliant moves require a sound sacrifice and a clear engine advantage.</p>
+          <p class="sub">Opening and endgame profiles blend based on the side with less non-pawn material. In Both, each slider shows the rounded midpoint when profiles differ; changing it sets that weight in both profiles. Changes apply on the bot's next move; brilliant moves require a sound sacrifice and a clear engine advantage.</p>
+          <p class="sub">Aggressiveness blends captures, checks, advances into enemy territory, and rook moves to open or semi-open files. Left and right preferences are separate and use the moving side's perspective.</p>
+          <p class="sub">Accuracy loss is the estimated win-chance drop from Stockfish's best candidate. For example, 62% to 56% is a 6 percentage-point loss, giving 94% base accuracy before target adjustments and randomness. This is a heuristic, not a guaranteed real-game win probability.</p>
           <div class="weight-tabs" role="tablist" aria-label="Weight profiles">
             <button id="weightTabStart" type="button" role="tab" aria-controls="weightControls" aria-selected="true" tabindex="0" data-weight-tab="start">Opening</button>
             <button id="weightTabEnd" type="button" role="tab" aria-controls="weightControls" aria-selected="false" tabindex="-1" data-weight-tab="end">Endgame</button>
@@ -465,6 +467,9 @@
       { key: "forcedness", label: "Forcedness", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "capture", label: "Capture preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "check", label: "Check preference", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "aggressiveness", label: "Aggressiveness", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "move_left", label: "Move left (mover's view)", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "move_right", label: "Move right (mover's view)", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "brilliant", label: "Brilliant moves", min: -2, max: 5, step: 0.1, value: 0 },
       { key: "center_control", label: "Center control", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "castling", label: "Castling preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -506,9 +511,14 @@
     }
 
     function gamePhase() {
-      const nonPawnMaterial = game.board().flat().reduce((total, piece) =>
-        total + (piece && piece.type !== "p" && piece.type !== "k" ? PIECE_VALUE[piece.type] : 0), 0);
-      return Math.max(0, Math.min(1, 1 - nonPawnMaterial / 62));
+      const materialBySide = { w: 0, b: 0 };
+      for (const piece of game.board().flat()) {
+        if (piece && piece.type !== "p" && piece.type !== "k") {
+          materialBySide[piece.color] += PIECE_VALUE[piece.type];
+        }
+      }
+      const lesserSideMaterial = Math.min(materialBySide.w, materialBySide.b);
+      return Math.max(0, Math.min(1, 1 - lesserSideMaterial / 31));
     }
 
     function weightsForCurrentPhase() {
@@ -657,6 +667,20 @@
         }
       }
       return count;
+    }
+
+    function rookOpenFileScore(board, color, file) {
+      let ownPawn = false;
+      let enemyPawn = false;
+      for (let row = 0; row < 8; row++) {
+        const piece = board[row][file];
+        if (piece?.type === "p") {
+          if (piece.color === color) ownPawn = true;
+          else enemyPawn = true;
+        }
+      }
+      if (ownPawn) return 0;
+      return enemyPawn ? 0.5 : 1;
     }
 
     function centerControlChange(before, after, attacker) {
@@ -844,6 +868,18 @@
         const pieceValue = PIECE_VALUE[movingPiece.type];
         const capturedValue = move.flags.includes("e") ? 1 : PIECE_VALUE[move.captured] || 0;
         const capture = capturedValue > 0;
+        const check = game.in_check();
+        const fromRank = Number(move.from[1]);
+        const toRank = Number(move.to[1]);
+        const advancesIntoEnemyTerritory = botColor === "w"
+          ? toRank > fromRank && toRank >= 5
+          : toRank < fromRank && toRank <= 4;
+        const rookFileScore = movingPiece.type === "r"
+          ? rookOpenFileScore(after, botColor, targetFile)
+          : 0;
+        const fileDelta = FILES.indexOf(move.to[0]) - FILES.indexOf(move.from[0]);
+        const moveLeft = botColor === "w" ? fileDelta < 0 : fileDelta > 0;
+        const moveRight = botColor === "w" ? fileDelta > 0 : fileDelta < 0;
         const hanging = cheapestRecapture < Infinity &&
           (cheapestRecapture < pieceValue || countAttackers(after, botColor, targetRow, targetFile) === 0);
 
@@ -853,7 +889,10 @@
           mate: engineInfo.mate,
           piece: movingPiece.type,
           capture,
-          check: game.in_check(),
+          check,
+          aggressiveness: (Number(capture) + Number(check) + Number(advancesIntoEnemyTerritory) + rookFileScore) / 4,
+          moveLeft,
+          moveRight,
           centerControl: centerControlChange(before, after, botColor),
           castling: move.flags.includes("k") || move.flags.includes("q"),
           kingPressure: kingPressureChange(before, after, botColor, enemyColor),
@@ -898,6 +937,9 @@
         score += weights[`piece_${pieceName}`];
         score += weights.capture * Number(candidate.capture);
         score += weights.check * Number(candidate.check);
+        score += weights.aggressiveness * candidate.aggressiveness;
+        score += weights.move_left * Number(candidate.moveLeft);
+        score += weights.move_right * Number(candidate.moveRight);
         score += weights.center_control * candidate.centerControl / 4;
         score += weights.castling * Number(candidate.castling);
         score += weights.king_pressure * candidate.kingPressure / 10;

@@ -44,6 +44,15 @@ def feature_select(board, move_san, infos):
             check (bool):
                 Whether the move gives check.
 
+            aggressiveness (float):
+                A normalized score for captures, checks, forward advances
+                into enemy territory, and rooks moving onto open or
+                semi-open files.
+
+            move_left (bool) and move_right (bool):
+                Whether the move changes files toward the mover's left
+                or right, from that side's perspective.
+
             king_pressure (int):
                 Change in the number of attacks by the moving side
                 on squares in the opponent king's surrounding zone.
@@ -67,8 +76,8 @@ def feature_select(board, move_san, infos):
                 resulting win probability, and alternative moves.
 
             phase (float):
-                Normalized remaining non-pawn material, ranging
-                approximately from 0 (opening) to 1 (endgame).
+                Phase based on the side with less non-pawn material,
+                ranging from 0 (opening) to 1 (endgame).
 
     Notes:
         - Engine evaluations are converted using centipawn_to_acc().
@@ -92,6 +101,28 @@ def feature_select(board, move_san, infos):
     us = board.turn
     after = board.copy()
     after.push(move)
+    from_rank = chess.square_rank(move.from_square)
+    to_rank = chess.square_rank(move.to_square)
+    advances = to_rank > from_rank if us == chess.WHITE else to_rank < from_rank
+    in_enemy_half = to_rank >= 4 if us == chess.WHITE else to_rank <= 3
+    rook_file_score = 0.0
+    if board.piece_type_at(move.from_square) == chess.ROOK:
+        target_file = chess.square_file(move.to_square)
+        pawns_on_file = [
+            piece for square, piece in after.piece_map().items()
+            if piece.piece_type == chess.PAWN and chess.square_file(square) == target_file
+        ]
+        if not any(piece.color == us for piece in pawns_on_file):
+            rook_file_score = 0.5 if any(piece.color != us for piece in pawns_on_file) else 1.0
+    file_delta = chess.square_file(move.to_square) - chess.square_file(move.from_square)
+    features["move_left"] = file_delta < 0 if us == chess.WHITE else file_delta > 0
+    features["move_right"] = file_delta > 0 if us == chess.WHITE else file_delta < 0
+    features["aggressiveness"] = (
+        float(features["capture"]) +
+        float(features["check"]) +
+        float(advances and in_enemy_half) +
+        rook_file_score
+    ) / 4
     ek = after.king(not us)
     zone = after.attacks(ek) | chess.SquareSet([ek])
     features['king_pressure'] = sum(len(after.attackers(us, s)) - len(board.attackers(us, s)) for s in zone)
@@ -120,7 +151,10 @@ def feature_select(board, move_san, infos):
     )
 
     val = {chess.KNIGHT: 3, chess.BISHOP: 3, chess.ROOK: 5, chess.QUEEN: 9}
-    features['phase'] = 1 - (sum(val.get(p.piece_type, 0) for p in board.piece_map().values()) / 62)
+    material_by_side = {chess.WHITE: 0, chess.BLACK: 0}
+    for piece in board.piece_map().values():
+        material_by_side[piece.color] += val.get(piece.piece_type, 0)
+    features['phase'] = 1 - (min(material_by_side.values()) / 31)
     features['phase'] = max(0, min(1, features['phase']))
 
     return features
@@ -216,6 +250,13 @@ def score_move(weights, board, move_san, infos):
         Higher values encourage moves satisfying the brilliant-move
         heuristic.
 
+    15. aggressiveness (float):
+        Controls the importance of captures, checks, forward advances
+        into enemy territory, and rook moves to open or semi-open files.
+
+    16. move_left and move_right (float):
+        Reward horizontal moves toward the mover's left or right.
+
     Weight guidelines:
         - All weights must be numeric.
         - Weights can be positive, zero, or negative.
@@ -227,6 +268,8 @@ def score_move(weights, board, move_san, infos):
         - Both phase dictionaries must use the same feature keys.
         - The forcedness key is optional for older weight dictionaries;
           if omitted, it contributes zero to the move score.
+        - Aggressiveness and horizontal-direction keys are optional for
+          older weight dictionaries and contribute zero when omitted.
 
     Return:
         dict: A dictionary containing "start" and "end" weight
@@ -253,6 +296,9 @@ def score_move(weights, board, move_san, infos):
     score = w["accuracy"] * accuracy
     score += w.get("forcedness", 0.0) * features["forcedness"]
     score += w[f"piece_{chess.piece_name(features['piece'])}"]
+    score += w.get("aggressiveness", 0.0) * features["aggressiveness"]
+    score += w.get("move_left", 0.0) * features["move_left"]
+    score += w.get("move_right", 0.0) * features["move_right"]
     score += w["king_pressure"] * features["king_pressure"] / 10
     score += w["opponent_replies"] * (1 - min(features["opp_replies"], 30) / 30)
     score += w["sacrifice"] * features["sacrifice"]
