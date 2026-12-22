@@ -284,7 +284,6 @@
       background: #e6eee6;
       color: #163f37;
     }
-    .weight-import { margin-top: 0; }
     .weight-import summary { cursor: pointer; font-weight: 650; }
     .weight-import > p { margin: 8px 0; }
     .weight-import textarea {
@@ -813,10 +812,11 @@
       const enemyColor = botColor === "w" ? "b" : "w";
       const legalMoves = game.moves({ verbose: true });
       if (!legalMoves.length) return null;
-      const depth = legalMoves.length > 100 ? 4 :
+      const baseDepth = legalMoves.length > 100 ? 4 :
         legalMoves.length > 60 ? 5 :
           legalMoves.length > 40 ? 6 :
             legalMoves.length > 25 ? 7 : 8;
+      const depth = baseDepth + 2;
       const analysis = await analyzeWithStockfish(game.fen(), legalMoves.length, depth, generation);
       if (!analysis || generation !== botGeneration) return null;
 
