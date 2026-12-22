@@ -875,7 +875,7 @@
         const targetAccuracy = weights.desired_accuracy;
         const adjustedAccuracy = baseAccuracy < targetAccuracy
           ? targetAccuracy - 5 * (targetAccuracy - baseAccuracy)
-          : baseAccuracy;
+          : baseAccuracy - 0.2 * (baseAccuracy - targetAccuracy);
         const accuracy = Math.min(1,
           adjustedAccuracy + randomNormal() * Math.abs(weights.accuracy_variation)
         );

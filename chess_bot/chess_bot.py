@@ -166,13 +166,14 @@ def score_move(weights, board, move_san, infos):
         Values encourage moves with accuracy closer to the
         specified target.
 
-        Accuracy is reduced more sharply below the desired-accuracy target:
+        Accuracy is reduced below the target, and the excess above it is
+        discounted slightly:
 
-            target - 5 * (target - move_accuracy), when move_accuracy < target
+            target - 5 * (target - move_accuracy), below target
+            move_accuracy - 0.2 * (move_accuracy - target), at/above target
 
-        At or above the target, move accuracy is unchanged. Random variation
-        is added after this transformation, and adjusted accuracy may be
-        negative for very inaccurate moves.
+        Random variation is added after this transformation, and adjusted
+        accuracy may be negative for very inaccurate moves.
 
     4. forcedness (float):
         Controls the importance of a move's evaluation margin over
@@ -242,7 +243,7 @@ def score_move(weights, board, move_san, infos):
     adjusted_accuracy = (
         target_accuracy - 5 * (target_accuracy - base_accuracy)
         if base_accuracy < target_accuracy
-        else base_accuracy
+        else base_accuracy - 0.2 * (base_accuracy - target_accuracy)
     )
     accuracy = min(
         1.0,
