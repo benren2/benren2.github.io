@@ -163,11 +163,13 @@ def score_move(weights, board, move_san, infos):
         Values encourage moves with accuracy closer to the
         specified target.
 
-        The accuracy preference is calculated as:
+        Accuracy is reduced more sharply below the desired-accuracy target:
 
-            1 - 0.2 * abs(move_accuracy - desired_accuracy)
+            target - 5 * (target - move_accuracy), when move_accuracy < target
 
-        A value of 1 therefore represents perfect accuracy.
+        At or above the target, move accuracy is unchanged. Random variation
+        is added after this transformation, and adjusted accuracy may be
+        negative for very inaccurate moves.
 
     4. forcedness (float):
         Controls the importance of a move's evaluation margin over
@@ -232,10 +234,19 @@ def score_move(weights, board, move_san, infos):
     p = features["phase"]
     w = {k: weights["start"][k] + p * (weights["end"][k] - weights["start"][k]) for k in weights["start"]}
 
-    accuracy = 1 - features["acc"] + random.gauss(0, abs(w["accuracy_variation"]))
-    accuracy = max(0.0, min(1.0, accuracy))
+    base_accuracy = max(0.0, min(1.0, 1 - features["acc"]))
+    target_accuracy = w["desired_accuracy"]
+    adjusted_accuracy = (
+        target_accuracy - 5 * (target_accuracy - base_accuracy)
+        if base_accuracy < target_accuracy
+        else base_accuracy
+    )
+    accuracy = min(
+        1.0,
+        adjusted_accuracy + random.gauss(0, abs(w["accuracy_variation"]))
+    )
 
-    score = w["accuracy"] * (1 - abs(accuracy - w["desired_accuracy"]) * 0.2)
+    score = w["accuracy"] * accuracy
     score += w.get("forcedness", 0.0) * features["forcedness"]
     score += w[f"piece_{chess.piece_name(features['piece'])}"]
     score += w["king_pressure"] * features["king_pressure"] / 10
