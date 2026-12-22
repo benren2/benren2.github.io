@@ -409,9 +409,9 @@
           <p id="weightImportStatus" class="sub" aria-live="polite"></p>
           <details class="weight-prompt">
             <summary>Prompts for an AI</summary>
-            <p class="sub">Send the first prompt, then describe what you want the bot to do in the second prompt. Paste the AI's JSON response into the dictionary box above.</p>
+            <p class="sub">Send the first prompt, then describe what you want the bot to do in the second prompt. The preview is shortened; copying includes the full prompt. Paste the AI's JSON response into the dictionary box above.</p>
             <label for="weightPromptText"><strong>1. Copy and send this first</strong></label>
-            <pre id="weightPromptText">Help me configure weights for my chess bot. Do not generate weights yet; wait for my next message describing how I want the bot to play. After that, return one valid JSON object with exactly two keys, "start" and "end". Each profile must contain every key below with a numeric value. Use only these keys: accuracy (10 to 20), accuracy_variation (0 to 0.05), desired_accuracy (0.85 to 1), forcedness, capture, check, aggressiveness, move_left, move_right, center_control, castling, piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, piece_king, king_pressure, opponent_replies, sacrifice, and brilliant. Set brilliant between -2 and 5; set accuracy, accuracy_variation, and desired_accuracy within their stated ranges; set all other weights between -2 and 2. Do not include markdown or extra text.</pre>
+            <pre id="weightPromptText"></pre>
             <button id="copyWeightPrompt" type="button">Copy first prompt</button>
             <p id="weightPromptStatus" class="sub" aria-live="polite"></p>
             <label for="weightPreferencePrompt"><strong>2. Describe what you want</strong></label>
@@ -424,7 +424,7 @@
         <details class="card bot-settings">
           <summary>Bot weights</summary>
           <p class="sub">Opening and endgame profiles blend based on the side with less non-pawn material. In Both, each slider shows the rounded midpoint when profiles differ; changing it sets that weight in both profiles. Changes apply on the bot's next move; brilliant moves require a sound sacrifice and a clear engine advantage.</p>
-          <p class="sub">Aggressiveness blends captures, checks, advances into enemy territory, and rook moves to open or semi-open files. Left and right preferences are separate and use the moving side's perspective.</p>
+          <p class="sub">Aggressiveness blends captures, checks, advances into enemy territory, and rook moves to open or semi-open files. Left and right preferences are separate and use your view of the board.</p>
           <p class="sub">Accuracy loss is the estimated win-chance drop from Stockfish's best candidate. For example, 62% to 56% is a 6 percentage-point loss, giving 94% base accuracy before target adjustments and randomness. This is a heuristic, not a guaranteed real-game win probability.</p>
           <div class="weight-tabs" role="tablist" aria-label="Weight profiles">
             <button id="weightTabStart" type="button" role="tab" aria-controls="weightControls" aria-selected="true" tabindex="0" data-weight-tab="start">Opening</button>
@@ -468,8 +468,8 @@
       { key: "capture", label: "Capture preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "check", label: "Check preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "aggressiveness", label: "Aggressiveness", min: -2, max: 2, step: 0.1, value: 0 },
-      { key: "move_left", label: "Move left (mover's view)", min: -2, max: 2, step: 0.1, value: 0 },
-      { key: "move_right", label: "Move right (mover's view)", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "move_left", label: "Move left (your view)", min: -2, max: 2, step: 0.1, value: 0 },
+      { key: "move_right", label: "Move right (your view)", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "brilliant", label: "Brilliant moves", min: -2, max: 5, step: 0.1, value: 0 },
       { key: "center_control", label: "Center control", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "castling", label: "Castling preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -483,6 +483,29 @@
       { key: "opponent_replies", label: "Limit opponent replies", min: -2, max: 2, step: 0.05, value: 0 },
       { key: "sacrifice", label: "Sacrifice preference", min: -2, max: 2, step: 0.1, value: 0 }
     ];
+    const WEIGHT_PROMPT = `Help me configure weights for my chess bot.
+Do not generate weights yet; wait for my next message describing how I want the bot to play.
+After that, return one valid JSON object with exactly two keys, "start" and "end". Each profile must include every weight below as a number.
+
+Weight definitions:
+- accuracy (10 to 20): How strongly to prefer moves that preserve the best Stockfish-estimated win chance.
+- accuracy_variation (0 to 0.05): Randomness added to the move's accuracy score.
+- desired_accuracy (0.85 to 1): Target accuracy; moves below it are penalized, while excess above it is softened.
+- forcedness (-2 to 2): Preference for a move whose estimated win chance is clearly better than its next-best alternative.
+- capture (-2 to 2): Direct preference for making a capture.
+- check (-2 to 2): Direct preference for giving check.
+- aggressiveness (-2 to 2): A blend of capturing, checking, advancing into enemy territory, and moving a rook to an open or semi-open file.
+- move_left (-2 to 2): Preference for horizontal moves toward the user's left side of the board.
+- move_right (-2 to 2): Preference for horizontal moves toward the user's right side of the board.
+- center_control (-2 to 2): Preference for moves that increase attacks on the four center squares.
+- castling (-2 to 2): Direct preference for castling.
+- piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, piece_king (-2 to 2 each): Preference for moving that type of piece.
+- king_pressure (-2 to 2): Preference for increasing attacks around the opponent's king.
+- opponent_replies (-2 to 2): Preference for leaving the opponent fewer legal replies.
+- sacrifice (-2 to 2): Preference for moves that sacrifice material.
+- brilliant (-2 to 5): Preference for moves classified as brilliant by the bot's heuristic.
+
+Positive weights encourage a feature; negative weights discourage it. Output complete opening ("start") and endgame ("end") profiles with every key. Keep accuracy, accuracy_variation, and desired_accuracy within their ranges above; brilliant must be between -2 and 5; every other weight must be between -2 and 2. Return valid JSON only, with no markdown or extra text.`;
     const DEFAULT_WEIGHTS = Object.fromEntries(WEIGHT_SETTINGS.map(setting => [setting.key, setting.value]));
     const weightProfiles = {
       start: { ...DEFAULT_WEIGHTS },
@@ -504,6 +527,8 @@
     let botError = null;
     let pendingPromotion = null;
     const brilliantPlies = new Set();
+
+    $("weightPromptText").textContent = `${WEIGHT_PROMPT.split("\n").slice(0, 3).join("\n")}\n...`;
 
     function formatWeight(setting, value) {
       const precision = Math.max(2, (String(setting.step).split(".")[1] || "").length);
@@ -878,8 +903,9 @@
           ? rookOpenFileScore(after, botColor, targetFile)
           : 0;
         const fileDelta = FILES.indexOf(move.to[0]) - FILES.indexOf(move.from[0]);
-        const moveLeft = botColor === "w" ? fileDelta < 0 : fileDelta > 0;
-        const moveRight = botColor === "w" ? fileDelta > 0 : fileDelta < 0;
+        const viewFileDelta = flipped ? -fileDelta : fileDelta;
+        const moveLeft = viewFileDelta < 0;
+        const moveRight = viewFileDelta > 0;
         const hanging = cheapestRecapture < Infinity &&
           (cheapestRecapture < pieceValue || countAttackers(after, botColor, targetRow, targetFile) === 0);
 
@@ -1261,7 +1287,7 @@
     $("applyWeightDictionary").onclick = applyWeightDictionary;
     $("copyWeightPrompt").onclick = async () => {
       try {
-        await navigator.clipboard.writeText($("weightPromptText").textContent);
+        await navigator.clipboard.writeText(WEIGHT_PROMPT);
         $("weightPromptStatus").textContent = "First prompt copied.";
       } catch (error) {
         $("weightPromptStatus").textContent = `Couldn't copy first prompt: ${error instanceof Error ? error.message : String(error)}`;

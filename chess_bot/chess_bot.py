@@ -50,8 +50,9 @@ def feature_select(board, move_san, infos):
                 semi-open files.
 
             move_left (bool) and move_right (bool):
-                Whether the move changes files toward the mover's left
-                or right, from that side's perspective.
+                Whether the move changes files toward the human viewer's
+                left or right, assuming the viewer is opposite the side
+                to move.
 
             king_pressure (int):
                 Change in the number of attacks by the moving side
@@ -115,8 +116,10 @@ def feature_select(board, move_san, infos):
         if not any(piece.color == us for piece in pawns_on_file):
             rook_file_score = 0.5 if any(piece.color != us for piece in pawns_on_file) else 1.0
     file_delta = chess.square_file(move.to_square) - chess.square_file(move.from_square)
-    features["move_left"] = file_delta < 0 if us == chess.WHITE else file_delta > 0
-    features["move_right"] = file_delta > 0 if us == chess.WHITE else file_delta < 0
+    viewer_is_black = not us
+    view_file_delta = -file_delta if viewer_is_black else file_delta
+    features["move_left"] = view_file_delta < 0
+    features["move_right"] = view_file_delta > 0
     features["aggressiveness"] = (
         float(features["capture"]) +
         float(features["check"]) +
@@ -255,7 +258,8 @@ def score_move(weights, board, move_san, infos):
         into enemy territory, and rook moves to open or semi-open files.
 
     16. move_left and move_right (float):
-        Reward horizontal moves toward the mover's left or right.
+        Reward horizontal moves toward the human viewer's left or right,
+        assuming the viewer is opposite the side to move.
 
     Weight guidelines:
         - All weights must be numeric.
