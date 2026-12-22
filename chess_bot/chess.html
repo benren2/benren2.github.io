@@ -313,6 +313,14 @@
       font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
     }
     .weight-prompt button { width: 100%; margin-top: 8px; }
+    .weight-ai {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid #dce0d7;
+    }
+    .weight-ai label { display: block; margin-top: 8px; font-size: 13px; font-weight: 650; }
+    .weight-ai input { display: block; width: 100%; margin-top: 5px; padding: 9px; }
+    .weight-ai button { width: 100%; margin-top: 8px; }
     .weight-control { margin-top: 11px; }
     .weight-control label {
       display: flex;
@@ -418,6 +426,16 @@
             <textarea id="weightPreferencePrompt" rows="3" aria-label="Describe how you want the bot to play" placeholder="Example: Play aggressively and look for attacks, but avoid unsound sacrifices."></textarea>
             <button id="copyPreferencePrompt" type="button">Copy second prompt</button>
             <p id="weightPreferenceStatus" class="sub" aria-live="polite"></p>
+            <div class="weight-ai">
+              <strong>Generate weights with Groq</strong>
+              <p class="sub">Requires a deployed Cloudflare Worker. The Worker URL is public; your Groq API key stays in Cloudflare.</p>
+              <label for="groqWorkerUrl">Cloudflare Worker URL</label>
+              <input id="groqWorkerUrl" type="url" inputmode="url" autocomplete="url" placeholder="https://your-worker.workers.dev">
+              <button id="saveGroqWorkerUrl" type="button">Save Worker URL</button>
+              <p id="groqWorkerStatus" class="sub" aria-live="polite"></p>
+              <button id="generateWeightsWithAI" type="button">Generate and apply weights</button>
+              <p id="groqGenerateStatus" class="sub" aria-live="polite"></p>
+            </div>
           </details>
         </details>
 
@@ -632,8 +650,85 @@ Positive weights encourage a feature; negative weights discourage it. Output com
           $("weightImportStatus").textContent = "Applied the same weights to both profiles.";
         }
         renderWeightControls();
+        return true;
       } catch (error) {
         $("weightImportStatus").textContent = error instanceof Error ? error.message : String(error);
+        return false;
+      }
+    }
+
+    function validatedGroqWorkerUrl() {
+      let url;
+      try {
+        url = new URL($("groqWorkerUrl").value.trim());
+      } catch {
+        throw new Error("Enter the HTTPS URL shown after deploying your Cloudflare Worker.");
+      }
+      if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+        throw new Error("Use an HTTPS Worker URL without login details, query parameters, or a fragment.");
+      }
+      return url.toString().replace(/\/+$/, "");
+    }
+
+    function saveGroqWorkerUrl() {
+      try {
+        const url = validatedGroqWorkerUrl();
+        localStorage.setItem("knightfallGroqWorkerUrl", url);
+        $("groqWorkerUrl").value = url;
+        $("groqWorkerStatus").textContent = "Worker URL saved in this browser.";
+        return url;
+      } catch (error) {
+        $("groqWorkerStatus").textContent = error instanceof Error ? error.message : String(error);
+        return null;
+      }
+    }
+
+    async function generateWeightsWithAI() {
+      const preference = $("weightPreferencePrompt").value.trim();
+      if (!preference) {
+        $("groqGenerateStatus").textContent = "Describe how you want the bot to play first.";
+        return;
+      }
+      let workerUrl;
+      try {
+        workerUrl = validatedGroqWorkerUrl();
+      } catch (error) {
+        $("groqWorkerStatus").textContent = error instanceof Error ? error.message : String(error);
+        return;
+      }
+      try {
+        localStorage.setItem("knightfallGroqWorkerUrl", workerUrl);
+        $("groqWorkerUrl").value = workerUrl;
+        $("groqWorkerStatus").textContent = "Worker URL saved in this browser.";
+      } catch (error) {
+        $("groqWorkerStatus").textContent = `Worker URL couldn't be saved: ${error instanceof Error ? error.message : String(error)}. Continuing with this request.`;
+      }
+
+      const button = $("generateWeightsWithAI");
+      button.disabled = true;
+      $("groqGenerateStatus").textContent = "Generating weight profiles…";
+      try {
+        const response = await fetch(`${workerUrl}/generate-weights`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ preference })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || `Worker request failed with HTTP ${response.status}.`);
+        }
+        if (!result.weights || typeof result.weights !== "object") {
+          throw new Error("The Worker returned no weight profiles.");
+        }
+        $("weightDictionary").value = JSON.stringify(result.weights, null, 2);
+        if (!applyWeightDictionary()) {
+          throw new Error("The returned weights were invalid. See the dictionary message above.");
+        }
+        $("groqGenerateStatus").textContent = "Weights generated and applied to both profiles.";
+      } catch (error) {
+        $("groqGenerateStatus").textContent = `Weight generation failed: ${error instanceof Error ? error.message : String(error)}`;
+      } finally {
+        button.disabled = false;
       }
     }
 
@@ -1286,6 +1381,8 @@ Positive weights encourage a feature; negative weights discourage it. Output com
       $("weightSettingsStatus").textContent = "Both profiles reset to defaults.";
     };
     $("applyWeightDictionary").onclick = applyWeightDictionary;
+    $("saveGroqWorkerUrl").onclick = saveGroqWorkerUrl;
+    $("generateWeightsWithAI").onclick = generateWeightsWithAI;
     $("copyWeightPrompt").onclick = async () => {
       try {
         await navigator.clipboard.writeText(WEIGHT_PROMPT);
@@ -1321,6 +1418,12 @@ Positive weights encourage a feature; negative weights discourage it. Output com
     $("promotionDialog").addEventListener("cancel", () => {
       pendingPromotion = null;
     });
+
+    try {
+      $("groqWorkerUrl").value = localStorage.getItem("knightfallGroqWorkerUrl") || "";
+    } catch (error) {
+      $("groqWorkerStatus").textContent = `Couldn't load the saved Worker URL: ${error instanceof Error ? error.message : String(error)}`;
+    }
 
     draw();
   </script>
