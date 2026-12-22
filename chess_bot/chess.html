@@ -119,14 +119,10 @@
     }
     .piece {
       display: block;
-      width: 1.5em;
-      height: 1.5em;
-      overflow: visible;
-      fill: currentColor;
-      stroke: #c39a4a;
-      stroke-width: 1.7;
-      stroke-linecap: round;
-      stroke-linejoin: round;
+      font-size: 1.5em;
+      line-height: 1;
+      -webkit-text-stroke: 1px #c39a4a;
+      paint-order: stroke fill;
       filter: drop-shadow(0 2px 1px #17272370);
     }
     .piece.white-piece { color: #fffdf4; }
@@ -155,7 +151,7 @@
       padding: 4px;
       background: #e8ecd6;
     }
-    .promotion-options .piece { width: 40px; height: 40px; }
+    .promotion-options .piece { font-size: 40px; }
     #cancelPromotion { width: 100%; }
     .sq.dark {
       background-color: #81958a;
@@ -427,21 +423,14 @@
   <script>
     const $ = id => document.getElementById(id);
     const game = new Chess();
-    const PIECE_SHAPES = {
-      p: '<circle cx="32" cy="12" r="7"/><path d="M25 23c1.5-3.2 4-5 7-5s5.5 1.8 7 5l1 8c2.8 2.4 4.5 5.4 5 9H19c.5-3.6 2.2-6.6 5-9z"/><path d="M22 43h20l3 5H19zM16 51h32v6H16z"/>',
-      n: '<path d="M16 52h34v5H16zM20 52c0-6 2.4-11 7-15-5.2-3-8-7-8-12 0-8 6.4-14 16-15l11 8c5 3.6 7.2 9.2 5.5 15.5l-3 8.5 2.5 10H20z"/><path d="M25 19l2 8 7 2-3-8z" fill="none"/>',
-      b: '<circle cx="32" cy="10" r="5.5"/><path d="M29 16c-1 6-9 11-9 19 0 4 2 7 5 9l-3 5h20l-3-5c3-2 5-5 5-9 0-8-8-13-9-19z"/><path d="M28 21l8 12" fill="none"/><path d="M19 50h26l3 6H16z"/>',
-      r: '<path d="M18 9h8v8h5v-6h4v6h5V9h8v15l-4 4v13l5 9v6H15v-6l5-9V28l-2-4z"/><path d="M24 31h16M23 45h18" fill="none"/>',
-      q: '<circle cx="17" cy="15" r="3"/><circle cx="32" cy="10" r="3"/><circle cx="47" cy="15" r="3"/><path d="M17 19l7 9 8-14 8 14 7-9-3 23H20z"/><path d="M20 43h24l3 6H17zM15 51h34v6H15z"/>',
-      k: '<path d="M29 6h6v6h6v5h-6v8c6 3.5 10 8.5 10 14 0 3-1.2 5.5-3.5 7.5l4.5 5V57H18v-5.5l4.5-5C20.2 44.5 19 42 19 39c0-5.5 4-10.5 10-14v-8h-6v-5h6z"/><path d="M22 43h20M16 52h32v5H16z" fill="none"/>'
-    };
+    const GLYPH = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
     const PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
     const FILES = "abcdefgh";
     const PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 100 };
     const WEIGHT_SETTINGS = [
       { key: "accuracy", label: "Accuracy weight", min: 10, max: 20, step: 0.1, value: 20 },
       { key: "accuracy_variation", label: "Random variation", min: 0, max: 0.05, step: 0.005, value: 0.025 },
-      { key: "desired_accuracy", label: "Target accuracy", min: 0.9, max: 1, step: 0.02, value: 0.98 },
+      { key: "desired_accuracy", label: "Target accuracy", min: 0.85, max: 1, step: 0.01, value: 0.98 },
       { key: "forcedness", label: "Forcedness", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "capture", label: "Capture preference", min: -2, max: 2, step: 0.1, value: 0 },
       { key: "check", label: "Check preference", min: -2, max: 2, step: 0.1, value: 0 },
@@ -479,16 +468,6 @@
     let botError = null;
     let pendingPromotion = null;
     const brilliantPlies = new Set();
-
-    function createPieceIcon(type, color) {
-      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      svg.setAttribute("class", `piece ${color === "w" ? "white-piece" : "black-piece"}`);
-      svg.setAttribute("viewBox", "0 0 64 64");
-      svg.setAttribute("aria-hidden", "true");
-      svg.setAttribute("focusable", "false");
-      svg.innerHTML = PIECE_SHAPES[type];
-      return svg;
-    }
 
     function formatWeight(setting, value) {
       const precision = Math.max(2, (String(setting.step).split(".")[1] || "").length);
@@ -994,7 +973,10 @@
         }
 
         if (piece) {
-          sq.appendChild(createPieceIcon(piece.type, piece.color));
+          const glyph = document.createElement("span");
+          glyph.className = `piece ${piece.color === "w" ? "white-piece" : "black-piece"}`;
+          glyph.textContent = GLYPH[piece.type];
+          sq.appendChild(glyph);
           if (targets.some(move => move.to === name)) sq.classList.add("take");
         }
 
@@ -1053,8 +1035,11 @@
         const legalMoves = game.moves({ square: selected, verbose: true }).filter(move => move.to === name);
         if (legalMoves.some(move => move.promotion)) {
           pendingPromotion = { from: selected, to: name };
+          const colorClass = game.turn() === "w" ? "white-piece" : "black-piece";
           for (const button of document.querySelectorAll("[data-promotion]")) {
-            const icon = createPieceIcon(button.dataset.promotion, game.turn());
+            const icon = document.createElement("span");
+            icon.className = `piece ${colorClass}`;
+            icon.textContent = GLYPH[button.dataset.promotion];
             button.replaceChildren(icon);
           }
           $("promotionDialog").showModal();
