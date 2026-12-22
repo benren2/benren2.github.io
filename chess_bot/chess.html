@@ -484,8 +484,9 @@
       { key: "sacrifice", label: "Sacrifice preference", min: -2, max: 2, step: 0.1, value: 0 }
     ];
     const WEIGHT_PROMPT = `Help me configure weights for my chess bot.
-Do not generate weights yet; wait for my next message describing how I want the bot to play.
-After that, return one valid JSON object with exactly two keys, "start" and "end". Each profile must include every weight below as a number.
+Do not generate weights yet; wait for my next message describing the playing style I want.
+After that message, ALWAYS return complete, valid JSON weights; do not reply with only advice or questions.
+If my request is vague or conflicting, choose the closest reasonable chess style and still return every weight.
 
 Weight definitions:
 - accuracy (10 to 20): How strongly to prefer moves that preserve the best Stockfish-estimated win chance.
