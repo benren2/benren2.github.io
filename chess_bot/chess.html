@@ -108,8 +108,11 @@
       padding: 0;
       border: 0;
       border-radius: 0;
-      background: #f5e6c9;
-      color: #385d55;
+      background-color: #e8ecd6;
+      background-image:
+        radial-gradient(ellipse at 28% 22%, #ffffff38, transparent 58%),
+        repeating-linear-gradient(32deg, transparent 0 10px, #3c574b08 11px 12px);
+      color: #315b4c;
       font-family: Georgia, "Times New Roman", serif;
       font-size: clamp(28px, 6vw, 54px);
       line-height: 1;
@@ -120,14 +123,27 @@
       height: 1.5em;
       overflow: visible;
       fill: currentColor;
-      stroke: #c39a4a;
-      stroke-width: 1.7;
+      stroke: #18392f;
+      stroke-width: 2.2;
       stroke-linecap: round;
       stroke-linejoin: round;
-      filter: drop-shadow(0 2px 1px #17272370);
+      filter: drop-shadow(0 2px 1px #17272355);
     }
-    .piece.white-piece { color: #fffdf4; }
-    .piece.black-piece { color: #163f37; }
+    .piece.white-piece {
+      color: #eee7d3;
+      --piece-facet: #d3c7a6;
+      --piece-detail: #9c7d3a;
+      --piece-eye: #1d392f;
+    }
+    .piece.black-piece {
+      color: #2f624f;
+      --piece-facet: #477a64;
+      --piece-detail: #a7c39a;
+      --piece-eye: #142f27;
+    }
+    .piece .facet { fill: var(--piece-facet); stroke-width: 1.4; }
+    .piece .detail { fill: none; stroke: var(--piece-detail); stroke-width: 1.4; }
+    .piece .eye { fill: var(--piece-eye); stroke: none; }
     #promotionDialog {
       width: min(360px, calc(100vw - 32px));
       padding: 22px;
@@ -150,14 +166,30 @@
       place-items: center;
       aspect-ratio: 1;
       padding: 4px;
-      background: #f5e6c9;
+      background: #e8ecd6;
     }
     .promotion-options .piece { width: 40px; height: 40px; }
     #cancelPromotion { width: 100%; }
-    .sq.dark { background: #618c7e; color: #fff; }
-    .sq.last { background: #f3d375; }
-    .sq.dark.last { background: #c4b454; }
-    .sq.selected { background: #fea35b !important; }
+    .sq.dark {
+      background-color: #81958a;
+      background-image:
+        linear-gradient(135deg, #ffffff1f, transparent 58%, #223d321c),
+        repeating-linear-gradient(22deg, transparent 0 9px, #ffffff0a 10px 11px);
+      color: #f1f0de;
+    }
+    .sq.last { background-color: #c5cb9a; }
+    .sq.dark.last { background-color: #9faa76; }
+    .sq.selected { background-color: #d3ae68 !important; }
+    .coord {
+      position: absolute;
+      z-index: 2;
+      color: inherit;
+      font: 700 11px/1 system-ui, sans-serif;
+      opacity: .8;
+      pointer-events: none;
+    }
+    .coord.rank { top: 3px; left: 4px; }
+    .coord.file { right: 4px; bottom: 3px; }
     .sq.mark::after {
       content: "";
       position: absolute;
@@ -409,12 +441,12 @@
     const $ = id => document.getElementById(id);
     const game = new Chess();
     const PIECE_SHAPES = {
-      p: '<circle cx="32" cy="12" r="7"/><path d="M25 23c1.5-3.2 4-5 7-5s5.5 1.8 7 5l1 8c2.8 2.4 4.5 5.4 5 9H19c.5-3.6 2.2-6.6 5-9z"/><path d="M22 43h20l3 5H19zM16 51h32v6H16z"/>',
-      n: '<path d="M16 52h34v5H16zM20 52c0-6 2.4-11 7-15-5.2-3-8-7-8-12 0-8 6.4-14 16-15l11 8c5 3.6 7.2 9.2 5.5 15.5l-3 8.5 2.5 10H20z"/><path d="M25 19l2 8 7 2-3-8z" fill="none"/>',
-      b: '<circle cx="32" cy="10" r="5.5"/><path d="M29 16c-1 6-9 11-9 19 0 4 2 7 5 9l-3 5h20l-3-5c3-2 5-5 5-9 0-8-8-13-9-19z"/><path d="M28 21l8 12" fill="none"/><path d="M19 50h26l3 6H16z"/>',
-      r: '<path d="M18 9h8v8h5v-6h4v6h5V9h8v15l-4 4v13l5 9v6H15v-6l5-9V28l-2-4z"/><path d="M24 31h16M23 45h18" fill="none"/>',
-      q: '<circle cx="17" cy="15" r="3"/><circle cx="32" cy="10" r="3"/><circle cx="47" cy="15" r="3"/><path d="M17 19l7 9 8-14 8 14 7-9-3 23H20z"/><path d="M20 43h24l3 6H17zM15 51h34v6H15z"/>',
-      k: '<path d="M29 6h6v6h6v5h-6v8c6 3.5 10 8.5 10 14 0 3-1.2 5.5-3.5 7.5l4.5 5V57H18v-5.5l4.5-5C20.2 44.5 19 42 19 39c0-5.5 4-10.5 10-14v-8h-6v-5h6z"/><path d="M22 43h20M16 52h32v5H16z" fill="none"/>'
+      p: '<path d="M14 57h36l-3-7-8-4-2-7H27l-2 7-8 4z"/><path class="facet" d="M23 39l9 5 9-5 4 9H19z"/><path d="M24 31c-3-3-4-7-4-11 0-8 5-13 12-13s12 5 12 13c0 4-1 8-4 11l-2 5H26z"/><path class="facet" d="M21 20c1-8 5-12 11-12s10 4 11 12l-4-3-4 4-3-4-5 4-3-4z"/><path class="detail" d="M27 25h3m5 0h3M27 30l5 4 5-4M23 49h18"/>',
+      n: '<path d="M14 57h37l-4-8-7-3-1-8 7-10-4-13-8-8-8 3-9 9 2 8-5 8 1 10-5 4z"/><path class="facet" d="M25 47l3-10-7-7 4-9 7 6 9-3 3 8-6 9 4 6z"/><path class="detail" d="M24 23l4 4 5-2m4 8-4 5 4 4M20 52h25"/><circle class="eye" cx="38" cy="22" r="1.8"/>',
+      b: '<path d="M14 57h36l-3-7-7-4 3-8c5-5 8-10 8-16 0-7-6-13-12-17-7 4-12 10-12 17 0 6 3 11 8 16l3 8-8 4z"/><path class="facet" d="M24 31c0-8 4-17 8-21 5 5 8 13 8 21l-8 8z"/><path class="detail" d="M29 17l8 15M23 49h18M29 41h6"/><circle class="eye" cx="31" cy="26" r="1.4"/>',
+      r: '<path d="M15 57h34l-2-6-6-3V25l5-4V7h-7v7h-4V7h-6v7h-4V7h-7v14l5 4v23l-6 3z"/><path class="facet" d="M25 28h14v17H25z"/><path class="detail" d="M21 22h22M22 48h20M28 31v11m8-11v11"/>',
+      q: '<path d="M13 57h38l-3-7-7-4 3-7 4-18-8 7-7-16-7 16-8-7 4 18 3 7-7 4z"/><path class="facet" d="M23 31l9-15 9 15-2 10H25z"/><path class="detail" d="M21 27l7 5m15-5-7 5M27 38h10M21 49h22"/><circle class="eye" cx="29" cy="34" r="1.4"/><circle class="eye" cx="35" cy="34" r="1.4"/>',
+      k: '<path d="M13 57h38l-3-7-8-4V29c0-8-3-14-8-19-5 5-8 11-8 19v17l-8 4z"/><path d="M29 5h6v5h5v5h-5v5h-6v-5h-5v-5h5z"/><path class="facet" d="M25 30c0-8 2-14 7-19 5 5 7 11 7 19l-7 6z"/><path class="detail" d="M22 45h20M25 39l7 5 7-5M20 52h24"/>'
     };
     const PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
     const FILES = "abcdefgh";
@@ -843,7 +875,7 @@
         const targetAccuracy = weights.desired_accuracy;
         const adjustedAccuracy = baseAccuracy < targetAccuracy
           ? targetAccuracy - 5 * (targetAccuracy - baseAccuracy)
-          : baseAccuracy;
+          : baseAccuracy - 0.2 * (baseAccuracy - targetAccuracy);
         const accuracy = Math.min(1,
           adjustedAccuracy + randomNormal() * Math.abs(weights.accuracy_variation)
         );
@@ -959,6 +991,20 @@
         if (last && (last.from === name || last.to === name)) sq.classList.add("last");
         if (selected === name) sq.classList.add("selected");
         if (targets.some(move => move.to === name)) sq.classList.add("mark");
+        if (file === (flipped ? 7 : 0)) {
+          const rankLabel = document.createElement("span");
+          rankLabel.className = "coord rank";
+          rankLabel.setAttribute("aria-hidden", "true");
+          rankLabel.textContent = String(rank);
+          sq.appendChild(rankLabel);
+        }
+        if (rank === (flipped ? 8 : 1)) {
+          const fileLabel = document.createElement("span");
+          fileLabel.className = "coord file";
+          fileLabel.setAttribute("aria-hidden", "true");
+          fileLabel.textContent = "abcdefgh"[file];
+          sq.appendChild(fileLabel);
+        }
 
         if (piece) {
           sq.appendChild(createPieceIcon(piece.type, piece.color));
