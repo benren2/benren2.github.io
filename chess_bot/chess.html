@@ -412,7 +412,6 @@
 
         <section class="card weight-ai" aria-labelledby="weightAITitle">
           <strong id="weightAITitle">AI play-style prompt</strong>
-          <p class="sub">Describe how you want the bot to play. Groq generates opening and endgame weights and can select a named opening. Standard openings use Lichess Masters database moves after the local line; Queen Swap follows its own bot-move plan. Your API key stays in Cloudflare.</p>
           <label for="weightPreferencePrompt">How should the bot play?</label>
           <textarea id="weightPreferencePrompt" rows="4" aria-label="Describe how you want the bot to play" placeholder="Example: Play aggressively, seek safe attacks on the king, and avoid unsound sacrifices."></textarea>
           <button id="generateWeightsWithAI" type="button">Generate and apply weights</button>
@@ -1209,6 +1208,28 @@
       return `${move.from}${move.to}${move.promotion || ""}`;
     }
 
+    function isPotentialSacrifice(move, botColor) {
+      const movingPiece = game.get(move.from);
+      if (!movingPiece) return false;
+      const pieceValue = PIECE_VALUE[movingPiece.type];
+      const capturedValue = move.flags.includes("e") ? 1 : PIECE_VALUE[move.captured] || 0;
+      if (pieceValue < 3 || capturedValue >= pieceValue) return false;
+      if (!game.move({ from: move.from, to: move.to, promotion: move.promotion || "q" })) return false;
+
+      try {
+        const after = copyBoard();
+        const replies = game.moves({ verbose: true });
+        const cheapestRecapture = replies
+          .filter(reply => reply.to === move.to && reply.captured)
+          .reduce((min, reply) => Math.min(min, PIECE_VALUE[reply.piece]), Infinity);
+        const [targetRow, targetFile] = squareCoords(move.to);
+        return cheapestRecapture < Infinity &&
+          (cheapestRecapture < pieceValue || countAttackers(after, botColor, targetRow, targetFile) === 0);
+      } finally {
+        game.undo();
+      }
+    }
+
     function matePriority(mate) {
       if (mate === null) return 0;
       return mate > 0 ? 100000 - mate * 1000 : -100000 - mate * 1000;
@@ -1220,17 +1241,29 @@
       const legalMoves = game.moves({ verbose: true });
       if (!legalMoves.length) return null;
       const bookMove = await openingBookMove(generation);
-      if (bookMove) return { move: bookMove, brilliant: false };
+      const assessBookMove = bookMove && isPotentialSacrifice(bookMove, botColor);
+      if (bookMove && !assessBookMove) return { move: bookMove, brilliant: false };
       const baseDepth = legalMoves.length > 100 ? 4 :
         legalMoves.length > 60 ? 5 :
           legalMoves.length > 40 ? 6 :
             legalMoves.length > 25 ? 7 : 8;
       const depth = baseDepth + 2;
-      const analysis = await analyzeWithStockfish(game.fen(), legalMoves.length, depth, generation);
+      let analysis;
+      try {
+        analysis = await analyzeWithStockfish(game.fen(), legalMoves.length, depth, generation);
+      } catch (error) {
+        if (!bookMove) throw error;
+        console.warn("Could not assess brilliance for the opening book move:", error);
+        return { move: bookMove, brilliant: false };
+      }
       if (!analysis || generation !== botGeneration) return null;
 
       const engineScores = new Map(analysis.infos.map(info => [info.move, info]));
-      if (!engineScores.size) throw new Error("Stockfish returned no candidate move evaluations.");
+      if (!engineScores.size) {
+        if (!bookMove) throw new Error("Stockfish returned no candidate move evaluations.");
+        console.warn("Stockfish returned no evaluations for the opening book move.");
+        return { move: bookMove, brilliant: false };
+      }
       const before = copyBoard();
       const candidates = [];
 
@@ -1284,7 +1317,11 @@
         game.undo();
       }
 
-      if (!candidates.length) throw new Error("Stockfish did not evaluate any legal moves.");
+      if (!candidates.length) {
+        if (!bookMove) throw new Error("Stockfish did not evaluate any legal moves.");
+        console.warn("Stockfish did not evaluate the opening book move.");
+        return { move: bookMove, brilliant: false };
+      }
       const bestWin = Math.max(...candidates.map(candidate => candidate.winChance));
       const runnerUp = candidate => Math.max(
         -Infinity,
@@ -1293,6 +1330,7 @@
       const weights = weightsForCurrentPhase();
       let bestCandidate = null;
       let bestCandidateIsBrilliant = false;
+      let bookMoveIsBrilliant = false;
       let bestScore = -Infinity;
 
       for (const candidate of candidates) {
@@ -1313,6 +1351,9 @@
           isBest &&
           candidate.winChance >= 0.55 &&
           forcedness >= 0.03;
+        if (bookMove && toUciMove(candidate.move) === toUciMove(bookMove)) {
+          bookMoveIsBrilliant = brilliant;
+        }
         const pieceName = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" }[candidate.piece];
         let score = weights.accuracy * accuracy;
         score += weights.forcedness * forcedness;
@@ -1337,6 +1378,7 @@
           bestCandidateIsBrilliant = brilliant;
         }
       }
+      if (bookMove) return { move: bookMove, brilliant: bookMoveIsBrilliant };
       return { move: bestCandidate, brilliant: bestCandidateIsBrilliant };
     }
 
