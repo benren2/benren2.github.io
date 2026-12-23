@@ -5,7 +5,7 @@ const MAX_PREFERENCE_LENGTH = 4000;
 const WEIGHT_RANGES = {
   accuracy: [10, 20],
   accuracy_variation: [0, 0.05],
-  desired_accuracy: [0.85, 1],
+  desired_accuracy: [0.8, 1],
   forcedness: [-2, 2],
   capture: [-2, 2],
   check: [-2, 2],
