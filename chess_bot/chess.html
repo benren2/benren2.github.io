@@ -625,6 +625,40 @@
       return bestSimilarity >= 0.55 ? nearest : null;
     }
 
+    function findOpeningInPreference(value) {
+      if (typeof value !== "string" || !value.trim()) return null;
+      const query = normalizeOpeningText(value);
+      const exactMatches = new Set();
+      for (const opening of OPENING_BOOK) {
+        if ([opening.name, ...opening.aliases].some(name => query.includes(normalizeOpeningText(name)))) {
+          exactMatches.add(opening);
+        }
+      }
+      if (exactMatches.size === 1) return exactMatches.values().next().value;
+      if (exactMatches.size > 1) return null;
+
+      const ignoredWords = new Set(["attack", "defence", "defense", "gambit", "game", "opening", "system"]);
+      const words = value.toLocaleLowerCase().match(/[a-z0-9]+/g) || [];
+      const matches = new Map(OPENING_BOOK.map(opening => [opening, 0]));
+      for (const opening of OPENING_BOOK) {
+        for (const name of [opening.name, ...opening.aliases]) {
+          for (const openingWord of name.toLocaleLowerCase().match(/[a-z0-9]+/g) || []) {
+            if (openingWord.length < 6 || ignoredWords.has(openingWord)) continue;
+            for (const word of words) {
+              if (word.length < 6) continue;
+              const similarity = 1 - editDistance(word, openingWord) / Math.max(word.length, openingWord.length);
+              matches.set(opening, Math.max(matches.get(opening), similarity));
+            }
+          }
+        }
+      }
+
+      const ranked = [...matches].sort((left, right) => right[1] - left[1]);
+      return ranked[0][1] >= 0.8 && ranked[0][1] - ranked[1][1] >= 0.08
+        ? ranked[0][0]
+        : null;
+    }
+
     function setOpeningPreferenceStatus(opening, message) {
       $("openingPreferenceStatus").textContent = `Opening preference: ${opening.name}. ${message}`;
     }
@@ -864,13 +898,17 @@
         }
         const { profiles, ignoredCount, changedCount } = parseGeneratedWeightProfiles(result.weights, weightProfiles, result.ignoredCount);
         let openingIgnored = 0;
-        if (typeof result.opening === "string") {
-          const opening = findNearestOpening(result.opening);
-          const nextOpening = opening?.name || (result.opening.trim() ? selectedOpening : "");
-          if (nextOpening !== selectedOpening) abandonedOpeningPlan = false;
-          if (opening) selectedOpening = opening.name;
-          else if (result.opening.trim()) openingIgnored = 1;
-          else selectedOpening = "";
+        const requestedOpening = findOpeningInPreference(preference);
+        const generatedOpening = typeof result.opening === "string"
+          ? findNearestOpening(result.opening)
+          : null;
+        const openingChoice = requestedOpening || generatedOpening;
+        if (openingChoice) {
+          if (openingChoice.name !== selectedOpening) abandonedOpeningPlan = false;
+          selectedOpening = openingChoice.name;
+        } else if (typeof result.opening === "string") {
+          if (result.opening.trim()) openingIgnored = 1;
+          else if (!requestedOpening) selectedOpening = "";
         }
         weightProfiles.start = profiles.start;
         weightProfiles.end = profiles.end;
