@@ -515,16 +515,26 @@
           ["e4", "c6", "d4", "d5", "Nd2", "dxe4", "Nxe4", "Nf6", "Ng5", "h6", "Nxf7", "Kxf7", "Nf3"]
         ]
       },
+      { name: "Benoni Defense", aliases: ["Benoni Defence", "Modern Benoni"], moves: ["d4", "Nf6", "c4", "c5", "d5", "e6"] },
       { name: "Bongcloud Attack", aliases: ["Bongcloud", "Bongcloud Opening"], moves: ["e4", "e5", "Ke2", "Ke7"] },
+      { name: "Budapest Gambit", aliases: ["Budapest Defense", "Budapest Defence"], moves: ["d4", "Nf6", "c4", "e5", "dxe5", "Ng4"] },
+      { name: "Catalan Opening", aliases: ["Catalan", "Catalan System"], moves: ["d4", "Nf6", "c4", "e6", "g3"] },
       { name: "Caro-Kann Defense", aliases: ["Caro-Kann", "Caro Kann", "Caro-Kann Defence"], moves: ["e4", "c6", "d4", "d5", "Nc3", "dxe4"] },
       { name: "Dutch Defense", aliases: ["Dutch Defence"], moves: ["d4", "f5", "c4", "Nf6", "g3", "g6"] },
       { name: "English Opening", aliases: ["English"], moves: ["c4", "e5", "Nc3", "Nf6", "g3", "d5"] },
+      { name: "Evans Gambit", aliases: ["Evans"], moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5", "b4"] },
       { name: "French Defense", aliases: ["French", "French Defence"], moves: ["e4", "e6", "d4", "d5", "Nc3", "Nf6"] },
+      { name: "Four Knights Game", aliases: ["Four Knights"], moves: ["e4", "e5", "Nf3", "Nc6", "Nc3", "Nf6"] },
+      { name: "Grünfeld Defense", aliases: ["Grunfeld Defense", "Grünfeld Defence", "Grunfeld Defence"], moves: ["d4", "Nf6", "c4", "g6", "Nc3", "d5"] },
       { name: "ICBM Gambit", aliases: ["ICBM", "Tennison Gambit"], moves: ["Nf3", "d5", "e4", "dxe4", "Ng5", "Nf6", "Bc4"] },
       { name: "Italian Game", aliases: ["Italian Opening", "Giuoco Piano"], moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"] },
+      { name: "King's Gambit", aliases: ["Kings Gambit", "King's Gambit Opening"], moves: ["e4", "e5", "f4", "exf4", "Nf3"] },
       { name: "King's Indian Defense", aliases: ["Kings Indian", "King's Indian Defence"], moves: ["d4", "Nf6", "c4", "g6", "Nc3", "Bg7", "e4", "d6"] },
+      { name: "King's Pawn Game", aliases: ["Kings Pawn Game", "King's Pawn Opening", "Kings Pawn Opening"], moves: ["e4"] },
       { name: "London System", aliases: ["London"], moves: ["d4", "d5", "Bf4", "Nf6", "e3", "e6"] },
+      { name: "Modern Defense", aliases: ["Modern Defence", "Modern"], moves: ["e4", "g6", "d4", "Bg7", "Nc3", "d6"] },
       { name: "Nimzo-Indian Defense", aliases: ["Nimzo Indian", "Nimzo-Indian Defence"], moves: ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4"] },
+      { name: "Petrov's Defense", aliases: ["Petrov Defense", "Petrov's Defence", "Petrov Defence", "Russian Game"], moves: ["e4", "e5", "Nf3", "Nf6"] },
       { name: "Pirc Defense", aliases: ["Pirc Defence"], moves: ["e4", "d6", "d4", "Nf6", "Nc3", "g6"] },
       {
         name: "Queen Swap",
@@ -549,12 +559,15 @@
         }
       },
       { name: "Queen's Gambit", aliases: ["Queens Gambit"], moves: ["d4", "d5", "c4", "e6", "Nc3", "Nf6"] },
+      { name: "Queen's Indian Defense", aliases: ["Queens Indian Defense", "Queen's Indian Defence", "Queens Indian"], moves: ["d4", "Nf6", "c4", "e6", "Nf3", "b6"] },
       { name: "Reti Opening", aliases: ["Reti"], moves: ["Nf3", "d5", "c4", "e6", "g3"] },
       { name: "Ruy Lopez", aliases: ["Spanish Opening", "Spanish Game"], moves: ["e4", "e5", "Nf3", "Nc6", "Bb5", "a6", "Ba4", "Nf6"] },
       { name: "Scandinavian Defense", aliases: ["Scandinavian", "Scandinavian Defence"], moves: ["e4", "d5", "exd5", "Qxd5", "Nc3", "Qa5"] },
       { name: "Scotch Game", aliases: ["Scotch Opening"], moves: ["e4", "e5", "Nf3", "Nc6", "d4", "exd4", "Nxd4"] },
       { name: "Sicilian Defense", aliases: ["Sicilian", "Sicilian Defence"], moves: ["e4", "c5", "Nf3", "d6", "d4", "cxd4", "Nxd4", "Nf6", "Nc3"] },
       { name: "Slav Defense", aliases: ["Slav Defence"], moves: ["d4", "d5", "c4", "c6", "Nf3", "Nf6"] },
+      { name: "Three Knights Game", aliases: ["Three Knights", "Three Knights Opening"], moves: ["e4", "e5", "Nf3", "Nc6", "Nc3"] },
+      { name: "Philidor Defense", aliases: ["Philidor Defence", "Philidor's Defense", "Philidor's Defence"], moves: ["e4", "e5", "Nf3", "d6"] },
       { name: "Vienna Game", aliases: ["Vienna Opening"], moves: ["e4", "e5", "Nc3", "Nf6", "f4"] }
     ];
     const weightProfiles = {
@@ -646,6 +659,19 @@
       const ignoredWords = new Set(["attack", "defence", "defense", "gambit", "game", "opening", "system"]);
       const words = value.toLocaleLowerCase().match(/[a-z0-9]+/g) || [];
       const matches = new Map(OPENING_BOOK.map(opening => [opening, 0]));
+      const openingWordOwners = new Map();
+      for (const opening of OPENING_BOOK) {
+        const openingWords = new Set(
+          [opening.name, ...opening.aliases].flatMap(name =>
+            name.replace(/\s*\([^)]*\)/g, "").toLocaleLowerCase().match(/[a-z0-9]+/g) || []
+          )
+        );
+        for (const openingWord of openingWords) {
+          const owners = openingWordOwners.get(openingWord) || new Set();
+          owners.add(opening);
+          openingWordOwners.set(openingWord, owners);
+        }
+      }
       for (const opening of exactMatches) matches.set(opening, 1);
       for (const opening of OPENING_BOOK) {
         for (const name of [opening.name, ...opening.aliases]) {
@@ -654,7 +680,7 @@
             .toLocaleLowerCase()
             .match(/[a-z0-9]+/g) || [];
           for (const openingWord of openingWords) {
-            if (openingWord.length < 4 || ignoredWords.has(openingWord)) continue;
+            if (openingWord.length < 4 || ignoredWords.has(openingWord) || openingWordOwners.get(openingWord)?.size > 1) continue;
             for (const word of words) {
               if (word.length < 3) continue;
               const similarity = 1 - editDistance(word, openingWord) / Math.max(word.length, openingWord.length);
