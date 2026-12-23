@@ -507,7 +507,14 @@
     const DEFAULT_WEIGHTS = Object.fromEntries(WEIGHT_SETTINGS.map(setting => [setting.key, setting.value]));
     const OPENING_BOOK = [
       { name: "Alekhine Defense", aliases: ["Alekhine Defence"], moves: ["e4", "Nf6", "e5", "Nd5", "d4", "d6"] },
-      { name: "Alien Gambit", aliases: ["Alien Gambit (Caro-Kann)"], moves: ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Nf6", "Ng5"] },
+      {
+        name: "Alien Gambit",
+        aliases: ["Alien Gambit (Caro-Kann)"],
+        lines: [
+          ["e4", "c6", "d4", "d5", "Nc3", "dxe4", "Nxe4", "Nf6", "Ng5", "h6", "Nxf7", "Kxf7", "Nf3"],
+          ["e4", "c6", "d4", "d5", "Nd2", "dxe4", "Nxe4", "Nf6", "Ng5", "h6", "Nxf7", "Kxf7", "Nf3"]
+        ]
+      },
       { name: "Bongcloud Attack", aliases: ["Bongcloud", "Bongcloud Opening"], moves: ["e4", "e5", "Ke2", "Ke7"] },
       { name: "Caro-Kann Defense", aliases: ["Caro-Kann", "Caro Kann", "Caro-Kann Defence"], moves: ["e4", "c6", "d4", "d5", "Nc3", "dxe4"] },
       { name: "Dutch Defense", aliases: ["Dutch Defence"], moves: ["d4", "f5", "c4", "Nf6", "g3", "g6"] },
@@ -755,10 +762,13 @@
       }
       const history = game.history({ verbose: true });
       const normalizeSan = san => san.replace(/[+#?!]/g, "");
-      const matchesLocalLine = history.length <= opening.moves.length &&
-        history.every((move, index) => normalizeSan(move.san) === normalizeSan(opening.moves[index]));
-      if (matchesLocalLine && history.length < opening.moves.length) {
-        const nextSan = normalizeSan(opening.moves[history.length]);
+      const localLines = opening.lines || (opening.moves ? [opening.moves] : []);
+      const matchingLine = localLines.find(line =>
+        history.length <= line.length &&
+        history.every((move, index) => normalizeSan(move.san) === normalizeSan(line[index]))
+      );
+      if (matchingLine && history.length < matchingLine.length) {
+        const nextSan = normalizeSan(matchingLine[history.length]);
         const move = game.moves({ verbose: true }).find(candidate => normalizeSan(candidate.san) === nextSan);
         if (move) {
           setOpeningPreferenceStatus(opening, "Following the local opening line.");
