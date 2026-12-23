@@ -280,6 +280,12 @@
       cursor: pointer;
       font-weight: 700;
     }
+    .bot-settings .opening-summary-status {
+      display: block;
+      font-size: 12px;
+      font-weight: 400;
+      margin-top: 4px;
+    }
     .bot-settings > p { margin-bottom: 12px; }
     .weight-reset { width: 100%; margin-top: 12px; }
     .weight-tabs {
@@ -406,16 +412,18 @@
 
         <section class="card weight-ai" aria-labelledby="weightAITitle">
           <strong id="weightAITitle">AI play-style prompt</strong>
-          <p class="sub">Describe how you want the bot to play. Groq generates opening and endgame weights and can select a named opening; the bot follows its book moves when legal, then returns to Stockfish. Your API key stays in Cloudflare.</p>
+          <p class="sub">Describe how you want the bot to play. Groq generates opening and endgame weights and can select a named opening. Standard openings use Lichess Masters database moves after the local line; Queen Swap follows its own bot-move plan. Your API key stays in Cloudflare.</p>
           <label for="weightPreferencePrompt">How should the bot play?</label>
           <textarea id="weightPreferencePrompt" rows="4" aria-label="Describe how you want the bot to play" placeholder="Example: Play aggressively, seek safe attacks on the king, and avoid unsound sacrifices."></textarea>
           <button id="generateWeightsWithAI" type="button">Generate and apply weights</button>
-          <p id="openingPreferenceStatus" class="sub" aria-live="polite">No opening selected.</p>
           <p id="groqGenerateStatus" class="sub" aria-live="polite"></p>
         </section>
 
         <details class="card bot-settings">
-          <summary>Bot weights</summary>
+          <summary>
+            Bot weights
+            <span id="openingPreferenceStatus" class="sub opening-summary-status" aria-live="polite">No opening selected; the bot uses weighted Stockfish play.</span>
+          </summary>
           <p class="sub">Opening and endgame profiles blend based on the side with less non-pawn material. In Both, each slider shows the rounded midpoint when profiles differ; changing it sets that weight in both profiles. Changes apply on the bot's next move; brilliant moves require a sound sacrifice and a clear engine advantage.</p>
           <p class="sub">Aggressiveness blends captures, checks, advances into enemy territory, and rook moves to open or semi-open files. Left and right preferences are separate and use your view of the board.</p>
           <p class="sub">File weights affect moves to columns a-h; rank weights affect moves to rows 1-8. Positive values favor destinations on that file or rank.</p>
@@ -449,6 +457,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
   <script>
     const GROQ_WORKER_URL = "https://knightfall-groq.benren2.workers.dev";
+    const OPENING_DATABASE_URL = "https://explorer.lichess.ovh/masters";
+    const OPENING_DATABASE_MAX_PLY = 24;
     const $ = id => document.getElementById(id);
     const game = new Chess();
     const GLYPH = { p: "♟", n: "♞", b: "♝", r: "♜", q: "♛", k: "♚" };
@@ -615,7 +625,75 @@
       return bestSimilarity >= 0.55 ? nearest : null;
     }
 
-    function openingBookMove() {
+    function setOpeningPreferenceStatus(opening, message) {
+      $("openingPreferenceStatus").textContent = `Opening preference: ${opening.name}. ${message}`;
+    }
+
+    async function openingDatabaseMove(history, opening, generation) {
+      if (history.length >= OPENING_DATABASE_MAX_PLY) {
+        setOpeningPreferenceStatus(opening, "Opening database phase ended; using weighted Stockfish.");
+        return null;
+      }
+
+      const url = new URL(OPENING_DATABASE_URL);
+      url.searchParams.set("play", history.map(toUciMove).join(","));
+      url.searchParams.set("topGames", "0");
+      url.searchParams.set("recentGames", "0");
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 3000);
+      let response;
+      try {
+        response = await fetch(url, { signal: controller.signal });
+      } catch (error) {
+        if (generation !== botGeneration || selectedOpening !== opening.name) return null;
+        const reason = error instanceof Error && error.name === "AbortError" ? "request timed out" : "request failed";
+        setOpeningPreferenceStatus(opening, `Lichess Masters ${reason}; using weighted Stockfish.`);
+        return null;
+      } finally {
+        clearTimeout(timeout);
+      }
+
+      if (generation !== botGeneration || selectedOpening !== opening.name) return null;
+      if (!response.ok) {
+        setOpeningPreferenceStatus(opening, `Lichess Masters returned HTTP ${response.status}; using weighted Stockfish.`);
+        return null;
+      }
+
+      let result;
+      try {
+        result = await response.json();
+      } catch {
+        if (generation !== botGeneration || selectedOpening !== opening.name) return null;
+        setOpeningPreferenceStatus(opening, "Lichess Masters returned invalid data; using weighted Stockfish.");
+        return null;
+      }
+      if (generation !== botGeneration || selectedOpening !== opening.name) return null;
+
+      const legalMoves = game.moves({ verbose: true });
+      const databaseMoves = Array.isArray(result?.moves)
+        ? result.moves
+          .filter(move => move && typeof move.uci === "string")
+          .sort((left, right) => {
+            const games = move => ["white", "draws", "black"].reduce(
+              (total, side) => total + (Number.isFinite(move[side]) ? move[side] : 0),
+              0
+            );
+            return games(right) - games(left);
+          })
+        : [];
+      const move = databaseMoves
+        .map(candidate => legalMoves.find(legalMove => toUciMove(legalMove) === candidate.uci))
+        .find(Boolean);
+      if (move) {
+        setOpeningPreferenceStatus(opening, "Using a Lichess Masters move for this position.");
+        return move;
+      }
+
+      setOpeningPreferenceStatus(opening, "No database continuation; using weighted Stockfish.");
+      return null;
+    }
+
+    async function openingBookMove(generation) {
       if (!selectedOpening || game.turn() === humanColor) return null;
       const opening = findNearestOpening(selectedOpening);
       if (!opening) return null;
@@ -624,23 +702,36 @@
         const botColor = game.turn();
         const botMoveCount = game.history({ verbose: true }).filter(move => move.color === botColor).length;
         const plannedMove = opening.botMoves[botColor][botMoveCount];
-        if (!plannedMove) return null;
+        if (!plannedMove) {
+          setOpeningPreferenceStatus(opening, "Queen Swap plan complete; using weighted Stockfish.");
+          return null;
+        }
         const legalMove = game.moves({ verbose: true }).find(move =>
           move.from === plannedMove.from &&
           move.to === plannedMove.to &&
           (!plannedMove.promotion || move.promotion === plannedMove.promotion)
         );
-        if (!legalMove) abandonedOpeningPlan = true;
+        if (!legalMove) {
+          abandonedOpeningPlan = true;
+          setOpeningPreferenceStatus(opening, "Queen Swap plan is blocked; using weighted Stockfish.");
+        } else {
+          setOpeningPreferenceStatus(opening, "Following the Queen Swap plan.");
+        }
         return legalMove || null;
       }
-      const history = game.history();
-      if (history.length >= opening.moves.length) return null;
+      const history = game.history({ verbose: true });
       const normalizeSan = san => san.replace(/[+#?!]/g, "");
-      for (let index = 0; index < history.length; index++) {
-        if (normalizeSan(history[index]) !== normalizeSan(opening.moves[index])) return null;
+      const matchesLocalLine = history.length <= opening.moves.length &&
+        history.every((move, index) => normalizeSan(move.san) === normalizeSan(opening.moves[index]));
+      if (matchesLocalLine && history.length < opening.moves.length) {
+        const nextSan = normalizeSan(opening.moves[history.length]);
+        const move = game.moves({ verbose: true }).find(candidate => normalizeSan(candidate.san) === nextSan);
+        if (move) {
+          setOpeningPreferenceStatus(opening, "Following the local opening line.");
+          return move;
+        }
       }
-      const nextSan = normalizeSan(opening.moves[history.length]);
-      return game.moves({ verbose: true }).find(move => normalizeSan(move.san) === nextSan) || null;
+      return openingDatabaseMove(history, opening, generation);
     }
 
     function gamePhase() {
@@ -787,9 +878,13 @@
         const status = changedCount
           ? "Weights generated and applied to both profiles."
           : "No weight changes were needed; current values were kept.";
+        const opening = findNearestOpening(selectedOpening);
+        const openingPlan = opening?.botMoves
+          ? "Queen Swap plan, then weighted Stockfish."
+          : "Local line, then Lichess Masters by position through move 12; otherwise weighted Stockfish.";
         $("openingPreferenceStatus").textContent = selectedOpening
-          ? `Opening preference: ${selectedOpening}. The bot will follow its book moves when legal.`
-          : "No opening selected.";
+          ? `Opening preference: ${selectedOpening}. ${openingPlan}`
+          : "No opening selected; the bot uses weighted Stockfish play.";
         const totalIgnored = ignoredCount + openingIgnored;
         $("groqGenerateStatus").textContent = totalIgnored
           ? `${status} Ignored ${totalIgnored} unsupported or invalid item${totalIgnored === 1 ? "" : "s"}.`
@@ -1032,7 +1127,7 @@
       const enemyColor = botColor === "w" ? "b" : "w";
       const legalMoves = game.moves({ verbose: true });
       if (!legalMoves.length) return null;
-      const bookMove = openingBookMove();
+      const bookMove = await openingBookMove(generation);
       if (bookMove) return { move: bookMove, brilliant: false };
       const baseDepth = legalMoves.length > 100 ? 4 :
         legalMoves.length > 60 ? 5 :
