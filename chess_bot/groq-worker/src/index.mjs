@@ -35,14 +35,14 @@ const DEFAULT_WEIGHTS = Object.fromEntries(Object.keys(WEIGHT_RANGES).map(key =>
 
 const SYSTEM_PROMPT = `Generate chess-bot weight changes that match the user's style request. The user message includes the current opening and endgame profiles; treat them as defaults. Change only weights that the requested style calls for. Omitted weights keep their current values.
 
-Return exactly one JSON object with optional "start" and "end" profile objects. Each profile may contain only the weights to change; omitted profiles or weights stay unchanged. Use only the supported keys and finite numeric values within their ranges. Unknown keys will be ignored. Do not ask follow-up questions. If the style request is vague or conflicting, make only relevant, reasonable adjustments. Output JSON only, with no markdown or extra text.
+Return exactly one JSON object. It must include an "opening" string. Include "start" and/or "end" objects only when changing weights; each may contain only the weights to change, and omitted profiles or weights stay unchanged. "opening" must be exactly one name from the known opening list in the user message when the user asks for an opening; otherwise use the current opening name unchanged. Use only supported keys and finite numeric values within their ranges. Unknown keys will be ignored. Do not ask follow-up questions. If the style request is vague or conflicting, make only relevant, reasonable adjustments. Output JSON only, with no markdown or extra text.
 
 Weight meanings: accuracy favors preserving Stockfish's estimated win chance; accuracy_variation adds randomness; desired_accuracy sets a target; forcedness favors moves with a clear lead over the next alternative; capture and check favor those actions; aggressiveness combines captures, checks, advances, and rook activity; move_left and move_right refer to the user's board view; brilliant favors moves matching the bot's heuristic; center_control favors attacks on the four center squares; castling favors castling; piece_pawn, piece_knight, piece_bishop, piece_rook, piece_queen, and piece_king favor moving those piece types; king_pressure favors attacks near the opposing king; opponent_replies favors leaving fewer legal replies; sacrifice favors material sacrifices.
 
 Weight ranges:
 ${Object.entries(WEIGHT_RANGES).map(([key, [minimum, maximum]]) => `- ${key}: ${minimum} to ${maximum}`).join("\n")}
 
-Positional weights affect the destination square: file_a through file_h are columns a-h; rank_1 through rank_8 are rows 1-8. A positive value favors a move to that file or rank; a negative value discourages it. The lettered-column form "rank a" is accepted as an alias for file_a (and likewise through h).`;
+Positional weights affect the destination square: file_a through file_h are columns a-h; rank_1 through rank_8 are rows 1-8. A positive value favors a move to that file or rank; a negative value discourages it. For compatibility, "rank a" through "rank h" are aliases for file_a through file_h.`;
 
 const jsonHeaders = { "Content-Type": "application/json; charset=utf-8" };
 
@@ -120,9 +120,6 @@ function validateProfiles(weights, currentWeights) {
   if (!weights || typeof weights !== "object" || Array.isArray(weights)) {
     throw new Error("The model response must be a JSON object.");
   }
-  if (!Object.hasOwn(weights, "start") && !Object.hasOwn(weights, "end")) {
-    throw new Error('The model response did not contain a "start" or "end" profile.');
-  }
 
   const profiles = {
     start: { ...currentWeights.start },
@@ -132,6 +129,7 @@ function validateProfiles(weights, currentWeights) {
   let changedCount = 0;
 
   for (const [profileName, profile] of Object.entries(weights)) {
+    if (profileName === "opening") continue;
     if (profileName !== "start" && profileName !== "end") {
       ignoredCount++;
       continue;
@@ -159,6 +157,17 @@ function validateProfiles(weights, currentWeights) {
   }
 
   return { weights: profiles, ignoredCount, changedCount };
+}
+
+function normalizeOpening(value, currentOpening) {
+  if (typeof value !== "string") {
+    return { opening: currentOpening, ignoredCount: value === undefined ? 0 : 1 };
+  }
+  const opening = value.trim();
+  if (!opening) return { opening: "", ignoredCount: 0 };
+  if (/^(none|no opening|none selected)$/i.test(opening)) return { opening: "", ignoredCount: 0 };
+  if (opening.length > 80) return { opening: currentOpening, ignoredCount: 1 };
+  return { opening, ignoredCount: 0 };
 }
 
 function parseModelJson(content) {
@@ -250,6 +259,15 @@ export default {
         error: error instanceof Error ? error.message : "Current weights are invalid."
       }, 400, corsHeaders);
     }
+    const openingNames = Array.isArray(payload.openingNames)
+      ? [...new Set(payload.openingNames.filter(name => typeof name === "string" && name.trim()).map(name => name.trim()).slice(0, 100))]
+      : [];
+    if (openingNames.some(name => name.length > 80)) {
+      return response({ error: "Opening names must be 80 characters or fewer." }, 400, corsHeaders);
+    }
+    const currentOpening = typeof payload.currentOpening === "string"
+      ? payload.currentOpening.trim().slice(0, 80)
+      : "";
 
     let groqResponse;
     try {
@@ -265,7 +283,7 @@ export default {
             { role: "system", content: SYSTEM_PROMPT },
             {
               role: "user",
-              content: `Playing-style request:\n${preference}\n\nCurrent opening and endgame weights (use as defaults):\n${JSON.stringify(currentWeights, null, 2)}\n\nOnly change weights relevant to the request. Omitted values must remain unchanged.`
+              content: `Playing-style request:\n${preference}\n\nKnown opening names:\n${openingNames.join(", ")}\n\nCurrent opening preference (keep this if the user did not ask to change openings):\n${currentOpening || "(none)"}\n\nCurrent opening and endgame weights (use as defaults):\n${JSON.stringify(currentWeights, null, 2)}\n\nOnly change weights relevant to the request. Omitted values must remain unchanged.`
             }
           ],
           temperature: 0.2,
@@ -287,14 +305,21 @@ export default {
       return response({ error: "Groq returned no text content." }, 502, corsHeaders);
     }
 
-    let weights;
+    let generated;
     try {
-      weights = validateProfiles(parseModelJson(content), currentWeights);
+      generated = parseModelJson(content);
     } catch (error) {
       return response({
         error: error instanceof Error ? `Groq returned invalid weights: ${error.message}` : "Groq returned invalid weights."
       }, 502, corsHeaders);
     }
-    return response(weights, 200, corsHeaders);
+    const { opening, ignoredCount: ignoredOpening } = normalizeOpening(generated.opening, currentOpening);
+    const normalized = validateProfiles(generated, currentWeights);
+    return response({
+      weights: normalized.weights,
+      opening,
+      ignoredCount: normalized.ignoredCount + ignoredOpening,
+      changedCount: normalized.changedCount
+    }, 200, corsHeaders);
   }
 };
