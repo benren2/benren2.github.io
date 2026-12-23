@@ -641,20 +641,38 @@
           exactMatches.add(opening);
         }
       }
-      if (exactMatches.size === 1) return exactMatches.values().next().value;
       if (exactMatches.size > 1) return null;
 
       const ignoredWords = new Set(["attack", "defence", "defense", "gambit", "game", "opening", "system"]);
       const words = value.toLocaleLowerCase().match(/[a-z0-9]+/g) || [];
       const matches = new Map(OPENING_BOOK.map(opening => [opening, 0]));
+      for (const opening of exactMatches) matches.set(opening, 1);
       for (const opening of OPENING_BOOK) {
         for (const name of [opening.name, ...opening.aliases]) {
-          for (const openingWord of name.toLocaleLowerCase().match(/[a-z0-9]+/g) || []) {
-            if (openingWord.length < 6 || ignoredWords.has(openingWord)) continue;
+          const openingWords = name
+            .replace(/\s*\([^)]*\)/g, "")
+            .toLocaleLowerCase()
+            .match(/[a-z0-9]+/g) || [];
+          for (const openingWord of openingWords) {
+            if (openingWord.length < 4 || ignoredWords.has(openingWord)) continue;
             for (const word of words) {
-              if (word.length < 6) continue;
+              if (word.length < 3) continue;
               const similarity = 1 - editDistance(word, openingWord) / Math.max(word.length, openingWord.length);
-              matches.set(opening, Math.max(matches.get(opening), similarity));
+              const minimumSimilarity = openingWord.length <= 4 ? 1 : openingWord.length === 5 ? 0.9 : 0.8;
+              if (similarity >= minimumSimilarity) {
+                matches.set(opening, Math.max(matches.get(opening), similarity));
+              }
+            }
+          }
+
+          const openingPhrase = openingWords.join("");
+          if (openingPhrase.length >= 6) {
+            for (let start = 0; start < words.length; start++) {
+              const phrase = words.slice(start, start + openingWords.length).join("");
+              const similarity = 1 - editDistance(phrase, openingPhrase) / Math.max(phrase.length, openingPhrase.length);
+              if (similarity >= 0.8) {
+                matches.set(opening, Math.max(matches.get(opening), similarity));
+              }
             }
           }
         }
