@@ -523,6 +523,7 @@
       { name: "ICBM Gambit", aliases: ["ICBM", "Tennison Gambit"], moves: ["Nf3", "d5", "e4", "dxe4", "Ng5", "Nf6", "Bc4"] },
       { name: "Italian Game", aliases: ["Italian Opening", "Giuoco Piano"], moves: ["e4", "e5", "Nf3", "Nc6", "Bc4", "Bc5"] },
       { name: "King's Indian Defense", aliases: ["Kings Indian", "King's Indian Defence"], moves: ["d4", "Nf6", "c4", "g6", "Nc3", "Bg7", "e4", "d6"] },
+      { name: "King's Pawn Game", aliases: ["Kings Pawn Game", "King's Pawn Opening", "Kings Pawn Opening"], moves: ["e4"] },
       { name: "London System", aliases: ["London"], moves: ["d4", "d5", "Bf4", "Nf6", "e3", "e6"] },
       { name: "Nimzo-Indian Defense", aliases: ["Nimzo Indian", "Nimzo-Indian Defence"], moves: ["d4", "Nf6", "c4", "e6", "Nc3", "Bb4"] },
       { name: "Pirc Defense", aliases: ["Pirc Defence"], moves: ["e4", "d6", "d4", "Nf6", "Nc3", "g6"] },
@@ -646,6 +647,19 @@
       const ignoredWords = new Set(["attack", "defence", "defense", "gambit", "game", "opening", "system"]);
       const words = value.toLocaleLowerCase().match(/[a-z0-9]+/g) || [];
       const matches = new Map(OPENING_BOOK.map(opening => [opening, 0]));
+      const openingWordOwners = new Map();
+      for (const opening of OPENING_BOOK) {
+        const openingWords = new Set(
+          [opening.name, ...opening.aliases].flatMap(name =>
+            name.replace(/\s*\([^)]*\)/g, "").toLocaleLowerCase().match(/[a-z0-9]+/g) || []
+          )
+        );
+        for (const openingWord of openingWords) {
+          const owners = openingWordOwners.get(openingWord) || new Set();
+          owners.add(opening);
+          openingWordOwners.set(openingWord, owners);
+        }
+      }
       for (const opening of exactMatches) matches.set(opening, 1);
       for (const opening of OPENING_BOOK) {
         for (const name of [opening.name, ...opening.aliases]) {
@@ -654,7 +668,7 @@
             .toLocaleLowerCase()
             .match(/[a-z0-9]+/g) || [];
           for (const openingWord of openingWords) {
-            if (openingWord.length < 4 || ignoredWords.has(openingWord)) continue;
+            if (openingWord.length < 4 || ignoredWords.has(openingWord) || openingWordOwners.get(openingWord)?.size > 1) continue;
             for (const word of words) {
               if (word.length < 3) continue;
               const similarity = 1 - editDistance(word, openingWord) / Math.max(word.length, openingWord.length);
